@@ -1,0 +1,6 @@
+node_modules/
+.upstream-audit/
+.env
+.env.*
+profile.dat
+*.log

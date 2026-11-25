@@ -1,0 +1,22 @@
+{
+  "name": "termigram",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "termigram": "./src/index.js" },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ink": "8.0.0",
+    "prebuilt-tdlib": "0.1008071.0",
+    "react": "19.3.1",
+    "sharp": "0.35.5",
+    "sixel": "0.16.0",
+    "tdl": "8.1.0"
+  }
+}

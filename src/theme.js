@@ -1,0 +1,15 @@
+export const theme = {
+  accent: '#56e6bb',
+  secondary: '#b7a5ff',
+  text: '#dce4f0',
+  muted: '#8e9cb7',
+  border: '#465470',
+  selection: '#25314a',
+  activeFolder: '#213f3c',
+  warning: '#ffd087',
+  error: '#ff899d',
+  folderColors: ['#ff899d', '#ffb980', '#e1d77a', '#76db9a', '#71ddeb', '#94b7ff', '#c7a8ff'],
+  motion: ['◐', '◓', '◑', '◒'],
+  sidebarWidth: 30,
+  splitAt: 78,
+};
