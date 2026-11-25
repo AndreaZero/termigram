@@ -3,6 +3,7 @@ import {createElement} from 'react';
 import {render} from 'ink';
 import {App} from './app.js';
 import {createDemo} from './demo.js';
+import {readPreferences, writePreferences} from './preferences.js';
 
 async function main() {
   const [option, ...extra] = process.argv.slice(2);
@@ -22,15 +23,20 @@ async function main() {
 
   const demo = option === '--demo';
   let service;
+  let preferences;
+  let storePreferences;
   if (demo) service = createDemo();
   else {
     const {loadProfile} = await import('./profile.js');
     const {openTelegram} = await import('./telegram.js');
     const profile = await loadProfile();
+    preferences = await readPreferences(profile.directory);
+    storePreferences = value => writePreferences(profile.directory, value);
     service = await openTelegram(profile);
   }
   try {
-    await render(createElement(App, {service, demo}), {patchConsole: false, incrementalRendering: true, alternateScreen: true}).waitUntilExit();
+    await render(createElement(App, {service, demo, initialPreferences: preferences, storePreferences}),
+      {patchConsole: false, incrementalRendering: true, alternateScreen: true}).waitUntilExit();
   } finally {
     await service.close();
   }

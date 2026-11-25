@@ -26,7 +26,7 @@ function readCapabilities(stdin, stdout) {
   });
 }
 
-export async function terminalImage(input, {stdin, stdout}) {
+export async function terminalImage(input, {stdin, stdout, originalKey = 'o', accent = '#56e6bb'}) {
   if (!stdin.isTTY || !stdout.isTTY || !stdin.setRawMode) return 'unsupported';
   stdin.setRawMode(true);
   let screen = false;
@@ -50,7 +50,7 @@ export async function terminalImage(input, {stdin, stdout}) {
       };
       const key = data => {
         const value = data.toString();
-        if (value === 'o' || value === 'O') finish('window');
+        if (value.toLowerCase() === originalKey) finish('window');
         else if (value === '\x1b' || value === '\x03' || value === '\r' || value === 'q') finish('closed');
       };
       const draw = async () => {
@@ -63,8 +63,9 @@ export async function terminalImage(input, {stdin, stdout}) {
         if (done || frame !== revision) return;
         const col = Math.max(2, Math.floor((cols - info.width / metrics.cellWidth) / 2));
         const image = sixel.image2sixel(data, info.width, info.height);
-        stdout.write(`${csi}2J${position(1, 2)}${csi}1;38;2;86;230;187m❯ termigram${csi}0m  /  foto${position(3, col)}${image}`
-          + `${position(Math.max(4, rows - 1), 2)}o Originale 100%   Esc Messaggi`);
+        const rgb = accent.slice(1).match(/../g).map(component => parseInt(component, 16)).join(';');
+        stdout.write(`${csi}2J${position(1, 2)}${csi}1;38;2;${rgb}m❯ termigram${csi}0m  /  foto${position(3, col)}${image}`
+          + `${position(Math.max(4, rows - 1), 2)}${originalKey} Originale 100%   Esc Messaggi`);
       };
       const repaint = () => { void draw().catch(error => finish(undefined, error)); };
       const resize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(repaint, 70); };

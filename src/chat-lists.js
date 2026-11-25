@@ -101,5 +101,5 @@ export function createChatLists(client) {
     return snapshot(id, limit);
   }
 
-  return {apply, folders: () => folders, load, snapshot};
+  return {apply, folders: () => folders, load, snapshot, title: chatId => chats.get(chatId)?.title};
 }

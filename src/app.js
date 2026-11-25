@@ -3,11 +3,13 @@ import {Box, Text, useApp, useInput, usePaste, useStdin, useStdout} from 'ink';
 import {localPhoto, previewImage} from './images.js';
 import {readWindowsClipboard, showWindowsImage} from './windows-images.js';
 import {terminalImage} from './terminal-image.js';
-import {theme} from './theme.js';
+import {playWindowsNotification} from './notifications.js';
+import {hyperlink, linkedSegments, openWebLink, safeText as line} from './links.js';
+import {defaults} from './preferences.js';
+import {SettingsView} from './settings-view.js';
+import {ThemeContext, themeFor} from './theme.js';
 import {Footer, FolderBar, Header, Spinner} from './shell.js';
 
-const controls = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu;
-const line = value => String(value ?? '').replace(controls, ' ');
 const clock = new Intl.DateTimeFormat('it-IT', {hour: '2-digit', minute: '2-digit'});
 const graphemes = new Intl.Segmenter('it', {granularity: 'grapheme'});
 const eraseLast = value => value.slice(0, Array.from(graphemes.segment(value)).at(-1)?.index ?? 0);
@@ -15,17 +17,38 @@ const eraseLast = value => value.slice(0, Array.from(graphemes.segment(value)).a
 const chatBatch = 40;
 const emptyChats = [];
 
-function panel(title, selected, width, height, children) {
+function panel(theme, title, selected, width, height, children) {
   return h(Box, {flexDirection: 'column', width, height, borderStyle: 'round', borderColor: selected ? theme.accent : theme.border, paddingX: 1},
     h(Text, {bold: true, color: selected ? theme.accent : theme.muted, wrap: 'truncate-end'}, title), children);
 }
 
-function shortMessage(message) {
-  const prefix = message.photo ? '[Foto] ' : message.type === 'messagePhoto' ? '[Foto protetta o non disponibile] ' : '';
-  return prefix + (message.text || (prefix ? '' : '[Allegato]'));
+function messagePrefix(message) {
+  if (message.photo) return '[Foto] ';
+  if (message.type === 'messagePhoto') return '[Foto protetta o non disponibile] ';
+  return message.text ? '' : '[Allegato]';
 }
 
-export function App({service, demo = false, readClipboard = readWindowsClipboard}) {
+function renderLinked(text, links, color, offset = 0) {
+  return linkedSegments(text, links ?? [], offset).map((segment, i) => h(Text,
+    {key: i, color: segment.link ? color : undefined, underline: segment.link}, segment.text));
+}
+
+function detailRows(text, width) {
+  const rows = [];
+  let offset = 0;
+  for (const row of text.split(/\r\n|\r|\n/)) {
+    const letters = Array.from(graphemes.segment(row));
+    for (let i = 0; i < Math.max(1, letters.length); i += width) {
+      const start = letters[i]?.index ?? 0;
+      rows.push({offset: offset + start, text: row.slice(start, letters[i + width]?.index ?? row.length)});
+    }
+    offset += row.length + (text.startsWith('\r\n', offset + row.length) ? 2 : 1);
+  }
+  return rows;
+}
+
+export function App({service, demo = false, readClipboard = readWindowsClipboard, playNotification = playWindowsNotification,
+  initialPreferences = defaults, storePreferences, openLink = openWebLink}) {
   const {exit, suspendTerminal} = useApp();
   const {stdin} = useStdin();
   const {stdout} = useStdout();
@@ -49,15 +72,23 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
   const [pixels, setPixels] = useState(null);
   const [imageFrame, setImageFrame] = useState('');
   const [detailOffset, setDetailOffset] = useState(0);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(service.notificationsReady === false ? 'Notifiche Telegram non disponibili.' : '');
+  const [activity, setActivity] = useState(null);
+  const [preferences, setPreferences] = useState(initialPreferences);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [linkView, setLinkView] = useState(null);
+  const [linkIndex, setLinkIndex] = useState(0);
   const [busy, setBusy] = useState('');
   const [revision, setRevision] = useState(0);
   const alive = useRef(true);
   const sending = useRef(false);
+  const nextSoundAt = useRef(0);
   const selectedByFolder = useRef(new Map());
 
+  const theme = themeFor(preferences.palette);
+  const shortcuts = preferences.keys;
   const [cols, rows] = size;
-  const wide = cols >= theme.splitAt;
+  const wide = preferences.layout === 'auto' && cols >= theme.splitAt;
   const chatWidth = wide ? theme.sidebarWidth : cols;
   const messageWidth = wide ? cols - chatWidth : cols;
   const panelHeight = Math.max(4, rows - 6);
@@ -76,9 +107,10 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
   const chatMessages = historyFor === chatId ? messages : emptyChats;
   const messageIndex = Math.max(0, chatMessages.findIndex(message => message.id === messageId));
   const message = chatMessages[messageIndex];
-  const scope = useRef({folderId, chatId, limit});
+  const soundOn = preferences.sound;
+  const scope = useRef({folderId, chatId, limit, mode, soundOn});
 
-  useLayoutEffect(() => { scope.current = {folderId, chatId, limit}; }, [folderId, chatId, limit]);
+  useLayoutEffect(() => { scope.current = {folderId, chatId, limit, mode, soundOn}; }, [folderId, chatId, limit, mode, soundOn]);
 
   useEffect(() => {
     alive.current = true;
@@ -89,6 +121,17 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
     const unsubscribe = service.subscribe(change => {
       if (change.type === 'connection') setConnection(service.connection());
       if (change.type === 'folders') setFolders(service.folders());
+      if (change.type === 'notification') {
+        const {chatId, mode} = scope.current;
+        if (mode === 'chats' || chatId !== change.chatId) {
+          setActivity(previous => !previous || change.id > previous.id ? change : previous);
+        }
+        const now = Date.now();
+        if (change.audible && scope.current.soundOn && now >= nextSoundAt.current) {
+          nextSoundAt.current = now + 1800;
+          playNotification();
+        }
+      }
       if (change.type === 'chats' && !chatTimer) chatTimer = setTimeout(() => {
         chatTimer = undefined;
         const {folderId, limit} = scope.current;
@@ -112,7 +155,11 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
       unsubscribe();
       stdout.off('resize', resize);
     };
-  }, [service, stdout]);
+  }, [service, stdout, playNotification]);
+
+  useEffect(() => {
+    if (mode !== 'chats') setActivity(previous => previous?.chatId === chatId ? null : previous);
+  }, [chatId, mode]);
 
   useEffect(() => {
     let current = true;
@@ -169,11 +216,13 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
     }
   }
 
-  const detailLines = mode === 'detail' ? (message?.text || '').split(/\r?\n/).flatMap(row => {
-    const width = Math.max(1, Math.floor((messageWidth - 4) / 2));
-    const letters = Array.from(graphemes.segment(line(row)), item => item.segment);
-    return Array.from({length: Math.max(1, Math.ceil(letters.length / width))}, (_, i) => letters.slice(i * width, (i + 1) * width).join(''));
-  }) : [];
+  const detailLines = mode === 'detail' ? detailRows(message?.text || '', Math.max(1, Math.floor((messageWidth - 4) / 2))) : [];
+  const messageLinks = message?.links ?? [];
+
+  async function savePreferences(value) {
+    await storePreferences?.(value);
+    if (alive.current) setPreferences(value);
+  }
 
   function selectChat(id) {
     setChatChoice(id);
@@ -199,7 +248,7 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
   }
 
   function paste(value) {
-    if (busy || chatId === null || !['messages', 'compose', 'attach'].includes(mode)) return;
+    if (busy || settingsOpen || chatId === null || !['messages', 'compose', 'attach'].includes(mode)) return;
     if (value) { pasteText(value); return; }
     void perform('Leggo gli appunti…', async () => {
       const {image, text} = await readClipboard();
@@ -216,10 +265,10 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
   async function openPhoto(photo, fullSize = false) {
     const image = await service.image(photo);
     if (!alive.current) return;
-    if (fullSize) { await showWindowsImage(image); return; }
+    if (fullSize || preferences.viewer === 'window') { await showWindowsImage(image); return; }
     let action = 'unsupported';
-    if (process.env.WT_SESSION && !process.env.TMUX) {
-      await suspendTerminal(async () => { action = await terminalImage(image, {stdin, stdout}); });
+    if (preferences.viewer === 'auto' && process.env.WT_SESSION && !process.env.TMUX) {
+      await suspendTerminal(async () => { action = await terminalImage(image, {stdin, stdout, originalKey: shortcuts.original, accent: theme.accent}); });
     }
     if (action === 'window') await showWindowsImage(image);
     if (action === 'unsupported' && alive.current) { setImageFrame(''); setPixels(image); setMode('image'); }
@@ -228,12 +277,42 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
   function handleInput(input, key) {
     if (busy) return;
     if (input.toLowerCase() === 'v' && (key.ctrl || key.meta)) { paste(''); return; }
+    const matches = action => input === shortcuts[action] && !key.ctrl && !key.meta;
+    if (input === 's' && !key.ctrl && !key.meta && ['chats', 'messages', 'detail'].includes(mode)) {
+      setSettingsOpen(true);
+      return;
+    }
+    if ((mode === 'chats' || mode === 'messages') && !key.ctrl && !key.meta) {
+      if (matches('sound')) {
+        void perform('Salvo impostazioni…', () => savePreferences({...preferences, sound: !soundOn}));
+        return;
+      }
+      if (input === 'N' && demo) {
+        service.simulateIncoming();
+        return;
+      }
+    }
     if (key.escape) {
       if (mode === 'chats' || cols < 24 || rows < 10) exit();
       else if (mode === 'messages') { setMode('chats'); setNotice(''); }
       else if (mode === 'confirm') setMode('attach');
       else if (mode === 'clipboard') { setMode(clipboard.returnTo); setClipboard(null); setImageFrame(''); }
+      else if (mode === 'links') { setMode(linkView.returnTo); setLinkView(null); }
       else { setMode('messages'); setImageFrame(''); setPixels(null); }
+      return;
+    }
+
+    if ((mode === 'messages' || mode === 'detail') && matches('links') && messageLinks.length) {
+      setLinkView({links: messageLinks, returnTo: mode});
+      setLinkIndex(0);
+      setMode('links');
+      return;
+    }
+    if (mode === 'links') {
+      if (key.upArrow || key.downArrow) {
+        setLinkIndex(value => Math.max(0, Math.min(linkView.links.length - 1, value + (key.upArrow ? -1 : 1))));
+      }
+      if (key.return) void perform('Apro il link…', () => openLink(linkView.links[linkIndex].url));
       return;
     }
 
@@ -265,20 +344,20 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
         else if (step > 0 && activeList?.more && !listLoading) setLimit(value => value + chatBatch);
       }
       if (input === '+' && activeList?.more && !listLoading) setLimit(value => value + chatBatch);
-      if (input === 'r') refresh();
+      if (matches('refresh')) refresh();
       return;
     }
 
     if (mode === 'messages') {
-      if (input === 'i') setMode('compose');
-      if (input === 'a') setMode('attach');
-      if (input === 'r') refresh();
+      if (matches('compose')) setMode('compose');
+      if (matches('attach')) setMode('attach');
+      if (matches('refresh')) refresh();
       if (key.upArrow || key.downArrow) {
         const next = Math.max(0, Math.min(chatMessages.length - 1, messageIndex + (key.upArrow ? 1 : -1)));
         setMessageId(next === 0 ? null : chatMessages[next]?.id ?? null);
       }
-      if ((key.return || input === 'o') && message?.photo) {
-        void perform('Scarico immagine…', () => openPhoto(message.photo, input === 'o'));
+      if ((key.return || matches('original')) && message?.photo) {
+        void perform('Scarico immagine…', () => openPhoto(message.photo, matches('original')));
       } else if (key.return && message?.text) {
         setDetailOffset(0);
         setMode('detail');
@@ -287,7 +366,7 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
     }
 
     if (mode === 'image' || mode === 'clipboard') {
-      if (input === 'o' && preview) void perform('Apro l’originale…', () => showWindowsImage(preview));
+      if (matches('original') && preview) void perform('Apro l’originale…', () => showWindowsImage(preview));
       if (mode === 'clipboard' && key.return && chatId !== null) void perform('Invio screenshot…', async () => {
         await service.sendClipboardPhoto(chatId, clipboard.data);
         if (alive.current) {
@@ -333,7 +412,7 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
     else if (!key.ctrl && !key.meta && input) edit(value => (value + line(input)).slice(0, 4096));
   }
 
-  useInput(handleInput);
+  useInput(handleInput, {isActive: !settingsOpen});
   usePaste(paste);
 
   const chatStart = Math.max(0, chatIndex - page + 1);
@@ -352,35 +431,54 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
     return h(Box, {key: item.id, backgroundColor: current ? theme.selection : undefined}, h(Text, {color: theme.text, wrap: 'truncate-end'},
       h(Text, {color: current ? theme.accent : theme.muted}, `${current ? '›' : ' '} ${clock.format(item.date * 1000)}  `),
       item.author ? h(Text, {color: item.outgoing ? theme.accent : theme.secondary, bold: current}, `${line(item.author)}  `) : '',
-      line(shortMessage(item)), item.sending ? h(Text, {color: pending ? theme.warning : theme.error}, pending ? '  [in coda]' : '  [fallito]') : ''));
+      item.links?.length ? h(Text, {color: theme.secondary}, '↗ ') : '', messagePrefix(item),
+      renderLinked(item.text ?? '', item.links, theme.accent),
+      item.sending ? h(Text, {color: pending ? theme.warning : theme.error}, pending ? '  [in coda]' : '  [fallito]') : ''));
   });
 
   const title = line(displayedChat?.title || 'Messaggi');
-  const content = mode === 'image' || mode === 'clipboard'
-    ? (imageFrame ? h(Text, null, imageFrame) : h(Spinner, {label: 'Preparo l’anteprima…'}))
-    : mode === 'detail' ? detailLines.slice(detailOffset, detailOffset + page).map((row, i) => h(Text, {key: i, wrap: 'truncate-end'}, row || ' '))
-    : chatId !== null && historyFor !== chatId ? h(Spinner, {label: 'Carico i messaggi…'})
-      : messageRows.length ? messageRows
-        : h(Text, {color: theme.muted}, chatId !== null ? 'Nessun messaggio' : 'Scegli una chat');
+  let content = messageRows.length ? messageRows : h(Text, {color: theme.muted}, chatId !== null ? 'Nessun messaggio' : 'Scegli una chat');
+  if (chatId !== null && historyFor !== chatId) content = h(Spinner, {label: 'Carico i messaggi…'});
+  if (mode === 'image' || mode === 'clipboard') content = imageFrame ? h(Text, null, imageFrame) : h(Spinner, {label: 'Preparo l’anteprima…'});
+  if (mode === 'detail') content = detailLines.slice(detailOffset, detailOffset + page).map(row => h(Text,
+    {key: row.offset, wrap: 'truncate-end'}, row.text ? renderLinked(row.text, messageLinks, theme.accent, row.offset) : ' '));
+  if (mode === 'links') {
+    const linkPage = Math.max(1, page - 1);
+    const start = Math.max(0, linkIndex - linkPage + 1);
+    content = [
+      ...linkView.links.slice(start, start + linkPage).map((link, i) => h(Text,
+        {key: link.start, color: i + start === linkIndex ? theme.accent : theme.text, wrap: 'truncate-end'},
+        `${i + start === linkIndex ? '›' : ' '} ${link.host}  `, hyperlink(link.label, link.url))),
+      page > 1 && h(Text, {key: 'address', color: theme.muted, underline: true, wrap: 'truncate-end'},
+        hyperlink(linkView.links[linkIndex].url, linkView.links[linkIndex].url)),
+    ];
+  }
   const editing = ['compose', 'attach', 'confirm', 'clipboard'].includes(mode);
   const value = mode === 'compose' ? draft : mode === 'clipboard' ? `${clipboard.width} × ${clipboard.height} · PNG` : file;
   const input = mode === 'compose' ? 'messaggio' : mode === 'attach' ? 'percorso foto'
     : mode === 'clipboard' ? `screenshot → ${title}` : `invia in ${title}`;
   const listContent = chatRows.length ? chatRows : listLoading || !activeList && !notice
-    ? h(Spinner, {label: 'Carico le chat…'}) : h(Text, {color: theme.muted}, notice && !activeList ? 'Premi r per riprovare' : 'Cartella vuota');
+    ? h(Spinner, {label: 'Carico le chat…'}) : h(Text, {color: theme.muted}, notice && !activeList ? `Premi ${shortcuts.refresh} per riprovare` : 'Cartella vuota');
   const count = activeList ? `  ${chats.length}${activeList.more ? '+' : ''}` : '';
   const progress = busy || (listLoading && activeList ? 'Aggiorno le chat…' : '');
+  const activityChat = line(activity?.title);
+  const activityAuthor = line(activity?.author);
+  if (settingsOpen) return h(SettingsView, {preferences, cols, rows, save: savePreferences, close: () => setSettingsOpen(false)});
   if (cols < 24 || rows < 10) return h(Text, {color: theme.warning}, 'Allarga il terminale · Esc per uscire');
 
-  return h(Box, {flexDirection: 'column'},
+  return h(ThemeContext.Provider, {value: theme}, h(Box, {flexDirection: 'column'},
     h(Header, {connection, demo}),
     h(FolderBar, {folders: folders.map(item => ({...item, title: line(item.title)})), activeIndex: activeFolderIndex, cols}),
     h(Box, null,
-      (wide || mode === 'chats') && panel(`${line(folder.title)}${count}`, mode === 'chats', chatWidth, panelHeight, listContent),
-      (wide || mode !== 'chats') && panel(title, mode !== 'chats', messageWidth, panelHeight, content)),
+      (wide || mode === 'chats') && panel(theme, `${line(folder.title)}${count}`, mode === 'chats', chatWidth, panelHeight, listContent),
+      (wide || mode !== 'chats') && panel(theme, mode === 'links' ? `Link / ${title}` : title, mode !== 'chats', messageWidth, panelHeight, content)),
     h(Box, {paddingX: 1}, editing ? h(Text, {wrap: 'truncate-start'}, h(Text, {color: theme.accent, bold: true}, `❯ ${input}  `),
       h(Text, {color: theme.text}, line(value)), mode === 'compose' || mode === 'attach' ? h(Text, {color: theme.secondary}, '▏') : '') : h(Text, null, ' ')),
-    h(Box, {paddingX: 1}, progress ? h(Spinner, {label: progress}) : h(Text, {color: theme.error, wrap: 'truncate-end'}, notice ? `! ${notice}` : ' ')),
-    h(Footer, {mode, more: activeList?.more, cols}),
-  );
+    h(Box, {paddingX: 1}, progress ? h(Spinner, {label: progress})
+      : notice ? h(Text, {color: theme.error, wrap: 'truncate-end'}, `! ${notice}`)
+        : activity ? h(Text, {color: theme.accent, wrap: 'truncate-end'},
+          `● Nuovo messaggio · ${activityAuthor && activityAuthor !== activityChat ? `${activityAuthor} · ` : ''}${activityChat}`)
+          : h(Text, null, ' ')),
+    h(Footer, {mode, more: activeList?.more, cols, preferences, hasLinks: messageLinks.length > 0, demo}),
+  ));
 }

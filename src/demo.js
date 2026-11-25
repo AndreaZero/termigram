@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import {setTimeout as delay} from 'node:timers/promises';
 import {localPhoto} from './images.js';
+import {extractLinks} from './links.js';
 
 export function createDemo() {
   const now = Math.floor(Date.now() / 1000);
@@ -19,9 +20,13 @@ export function createDemo() {
     {id: 'archive', title: 'Archivio'},
   ];
   const members = new Map([['all', [1, 2, 3, 4]], ['folder:1', [2, 1]], ['folder:2', [4, 3]], ['folder:3', [2, 4]], ['archive', [5]]]);
+  const linkExample = 'Qui trovi la guida di Telegram e https://core.telegram.org/tdlib/';
+  const linkEntities = [{offset: linkExample.indexOf('la guida'), length: 'la guida di Telegram'.length,
+    type: {_: 'textEntityTypeTextUrl', url: 'https://telegram.org/faq'}}];
   const history = new Map([
     [1, [
       {id: 3, author: 'Tu', date: now, text: 'Prova ad aprire questa foto con Invio.', photo: {}, type: 'messagePhoto'},
+      {id: 5, author: 'Tu', date: now - 60, text: linkExample, links: extractLinks(linkExample, linkEntities), type: 'messageText'},
       {id: 1, author: 'Tu', date: now - 120, text: 'Uno spazio per tenere foto e promemoria.', type: 'messageText'},
     ]],
     [2, [{id: 2, author: 'Giulia', date: now - 70, text: 'Le foto sono pronte. Le aggiungo qui nel pomeriggio.', type: 'messageText'}]],
@@ -30,7 +35,8 @@ export function createDemo() {
     [5, []],
   ]);
   const listeners = new Set();
-  let lastId = 4;
+  let lastId = 5;
+  let incomingTimer;
   function add(chatId, message) {
     history.set(chatId, [{...message, id: ++lastId, author: 'Tu', date: Math.floor(Date.now() / 1000)}, ...history.get(chatId)]);
     listeners.forEach(callback => callback({type: 'messages', chatId}));
@@ -48,7 +54,23 @@ export function createDemo() {
     async chats(folderId, limit) { await delay(360); return chatSnapshot(folderId, limit); },
     async messages(chatId) { return history.get(chatId); },
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
-    async sendText(chatId, text) { add(chatId, {text, type: 'messageText'}); },
+    simulateIncoming() {
+      if (incomingTimer) return;
+      incomingTimer = setTimeout(() => {
+        incomingTimer = undefined;
+        const chat = chats[1];
+        const message = {id: ++lastId, author: 'Giulia', date: Math.floor(Date.now() / 1000),
+          text: 'Questo è un messaggio di prova.', type: 'messageText'};
+        history.set(chat.id, [message, ...history.get(chat.id)]);
+        chat.unread++;
+        listeners.forEach(callback => {
+          callback({type: 'chats'});
+          callback({type: 'messages', chatId: chat.id});
+          callback({type: 'notification', chatId: chat.id, id: message.id, title: chat.title, author: message.author, audible: true});
+        });
+      }, 3500);
+    },
+    async sendText(chatId, text) { add(chatId, {text, links: extractLinks(text), type: 'messageText'}); },
     async sendPhoto(chatId, value) {
       const {path} = await localPhoto(value);
       add(chatId, {text: '', photo: {path}, type: 'messagePhoto'});
@@ -74,6 +96,6 @@ export function createDemo() {
       }
       return sharp(pixels, {raw: {width, height, channels: 3}}).png().toBuffer();
     },
-    async close() {},
+    async close() { clearTimeout(incomingTimer); },
   };
 }

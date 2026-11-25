@@ -1,6 +1,6 @@
 # Termigram
 
-Client Telegram minimale per Windows Terminal, con account personale, cartelle sincronizzate e anteprime delle immagini nel terminale.
+Client Telegram minimale per Windows Terminal, con account personale, cartelle sincronizzate, immagini, link cliccabili e notifiche sonore. L’interfaccia e le scorciatoie sono personalizzabili.
 
 ## Installazione su Windows
 
@@ -32,6 +32,8 @@ Conserva API hash, codici e password nel tuo ambiente personale. Le credenziali 
 
 ## Uso
 
+Queste sono le scorciatoie predefinite. Puoi cambiare i tasti delle azioni dalle impostazioni.
+
 | Tasto | Azione |
 | --- | --- |
 | `←` `→` o `Tab` | Dalla lista chat, cambia cartella |
@@ -43,13 +45,36 @@ Conserva API hash, codici e password nel tuo ambiente personale. Le credenziali 
 | `a` | Incolla o digita il percorso di un’immagine. Premi `Invio` per verificare il file, poi conferma l’invio |
 | `o` | Su una foto o nella sua anteprima, apri il visualizzatore nitido. Premi `1` per il 100%, `F` per adattare alla finestra ed `Esc` per chiuderlo |
 | `r` | Aggiorna chat e messaggi |
+| `n` | Silenzia o riattiva il suono di Termigram |
+| `s` | Apri le impostazioni |
+| `l` | Sul messaggio selezionato, mostra i suoi link e l’indirizzo di destinazione |
 | `Esc` | Torna indietro. Dalla lista chat, chiude Termigram |
+
+### Impostazioni
+
+Premi `s` dalla lista o da una chat. Puoi scegliere la palette, il layout adattivo o a colonna singola, il visualizzatore delle foto e il suono delle notifiche. Puoi anche assegnare i tasti per scrivere, allegare, aprire foto e link, aggiornare e cambiare il suono.
+
+Usa le frecce per navigare, `Invio` per assegnare una nuova lettera e **Salva impostazioni** o `Ctrl+S` per applicare. `Esc` annulla le modifiche del pannello. Le preferenze si salvano in `%LOCALAPPDATA%\Termigram\preferences.json`. In demo durano fino alla chiusura.
+
+### Link nei messaggi
+
+Su Windows Terminal puoi aprire i link HTTP e HTTPS direttamente dal messaggio con **Ctrl+clic**. Se un messaggio contiene più link o ha un link sotto un’etichetta, premi `l` sul messaggio per vedere i domini. Seleziona il link e premi `Invio` per aprirlo nel browser. [Link in Windows Terminal](https://learn.microsoft.com/windows/terminal/tips-and-tricks#open-a-hyperlink)
+
+### Immagini e cartelle
 
 In Windows Terminal recente, `Invio` apre le foto a colori con grafica Sixel dopo aver verificato il supporto del terminale. La vista Sixel adatta l’immagine alla finestra e usa fino a 256 colori. Su terminali senza Sixel resta l’anteprima ANSI a mezzi blocchi. `o` apre la versione ricevuta da Telegram, alla sua risoluzione, in una finestra Windows.
 
 JPEG, PNG e WebP sono supportati fino a 10 MB. I JPEG compatibili vengono inviati come foto, PNG e WebP come file immagine. Gli screenshot incollati partono come PNG per mantenere nitidi testo e dettagli. L’immagine viene scaricata quando la apri. Le foto protette da spoiler o autodistruzione restano chiuse.
 
 Termigram usa le cartelle del tuo account e l’ordine delle chat fornito da Telegram, inclusi i fissati. **Tutte** corrisponde alla lista principale, **Archivio** apre le chat archiviate. Per creare, modificare o riordinare le cartelle usa Telegram. Termigram carica le chat in blocchi da 40 e mostra fino a 40 messaggi recenti per chat. Aprire la cronologia lascia invariati i conteggi dei messaggi non letti su Telegram.
+
+### Nuovi messaggi e suono
+
+Per le notifiche di una chat diversa da quella aperta, in basso compare **Nuovo messaggio** con il nome della chat e, nei gruppi, quello del mittente quando disponibile. Accanto alle chat resta il contatore dei non letti.
+
+Quando Telegram consegna una notifica sonora, Termigram riproduce il suono di notifica di Windows anche se il terminale è in secondo piano o ridotto a icona. Il volume segue Windows. Premi `n` per silenziare o riattivare il suono. La scelta viene salvata nelle preferenze. Per ricevere nuovi avvisi, lascia Termigram aperto. [Notifiche TDLib](https://core.telegram.org/tdlib/notification-api)
+
+In `termigram --demo` premi `N` maiuscola dalla lista o da **Messaggi salvati**. Dopo pochi secondi arriva un messaggio simulato da **Studio**, così hai tempo di cambiare finestra e provare il suono.
 
 ## Interfaccia e dati locali
 
@@ -61,7 +86,7 @@ Termigram usa le cartelle del tuo account e l’ordine delle chat fornito da Tel
 
 ## Verifiche locali
 
-Esegui `npm.cmd test` per verificare l’ordine e la paginazione delle cartelle e il trasferimento degli screenshot. Usa `npm.cmd start -- --demo` per provare l’interfaccia senza un account.
+Esegui `npm.cmd test` per verificare cartelle, screenshot, notifiche, salvataggio delle preferenze e gestione dei link. Usa `npm.cmd start -- --demo` per provare l’interfaccia senza un account.
 
 ## Verifica di telegram-console
 

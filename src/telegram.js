@@ -5,6 +5,8 @@ import {ask} from './profile.js';
 import {imageBytes, localPhoto, maxPhotoBytes} from './images.js';
 import {createChatLists} from './chat-lists.js';
 import {createClipboardUpload} from './clipboard-upload.js';
+import {createMessageAlerts} from './notifications.js';
+import {extractLinks} from './links.js';
 
 tdl.configure({tdjson: prebuilt.getTdjson(), verbosityLevel: 0});
 
@@ -27,12 +29,15 @@ function photoOf(message) {
 }
 
 function normalizeMessage(message) {
+  const formatted = message.content.text ?? message.content.caption;
+  const text = formatted?.text ?? '';
   return {
     id: message.id,
     date: message.date,
     outgoing: message.is_outgoing,
     sender: message.sender_id,
-    text: message.content.text?.text ?? message.content.caption?.text ?? '',
+    text,
+    links: extractLinks(text, formatted?.entities),
     photo: photoOf(message),
     type: message.content._,
     sending: message.sending_state?._,
@@ -50,11 +55,17 @@ export async function openTelegram(profile) {
   });
   const lists = createChatLists(client);
   const clipboard = createClipboardUpload(client);
+  const messageAlert = createMessageAlerts();
   const listeners = new Set();
   let connection = 'connectionStateConnecting';
   const publish = change => listeners.forEach(listener => listener(change));
   client.on('update', update => {
     void clipboard.update(update);
+    const alert = messageAlert(update);
+    if (alert && listeners.size) {
+      const title = lists.title(alert.chatId) || 'Chat Telegram';
+      void senderName(alert.sender).then(author => publish({...alert, type: 'notification', title, author}));
+    }
     const listChange = lists.apply(update);
     if (listChange) publish({type: listChange});
     if (update._ === 'updateConnectionState') {
@@ -101,11 +112,15 @@ export async function openTelegram(profile) {
     return names.get(key);
   }
 
+  const notificationsReady = await client.invoke({_: 'setOption', name: 'notification_group_count_max',
+    value: {_: 'optionValueInteger', value: '15'}}).then(() => true, () => false);
+
   return {
     folders: lists.folders,
     chats: lists.load,
     chatSnapshot: lists.snapshot,
     connection: () => connection,
+    notificationsReady,
     async messages(chatId) {
       const {messages} = await client.invoke({_: 'getChatHistory', chat_id: chatId, from_message_id: 0, offset: 0, limit: 40});
       return Promise.all(messages.map(async message => ({...normalizeMessage(message), author: message.is_outgoing ? 'Tu' : await senderName(message.sender_id)})));
