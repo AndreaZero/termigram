@@ -1,4 +1,5 @@
 import {isAbsolute, join, relative, sep} from 'node:path';
+import debug from 'debug';
 import tdl from 'tdl';
 import prebuilt from 'prebuilt-tdlib';
 import {ask} from './profile.js';
@@ -13,6 +14,8 @@ import {showChatAuthors} from './chat-display.js';
 import {createChatTyping} from './chat-typing.js';
 import {audioContent} from './audio.js';
 
+// TDLib requests and updates can contain credentials and private messages.
+if (process.env.DEBUG) debug.enable(`${process.env.DEBUG},-tdl,-tdl:*`);
 tdl.configure({tdjson: prebuilt.getTdjson(), verbosityLevel: 0});
 
 export function tdlibVersion() {

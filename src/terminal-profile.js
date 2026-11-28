@@ -2,6 +2,7 @@ import {execFile} from 'node:child_process';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
+import {findWindowsExecutable} from './windows-executable.js';
 
 const run = promisify(execFile);
 const guid = '{a639e7ce-58dc-4db5-b0c5-87bf7cfa0be9}';
@@ -28,7 +29,9 @@ export async function launchTerminal(localAppData, fontSize, node, entry, {focus
     args.push('--', ...[node, entry].map(path => path.replaceAll(';', '\\;')));
   }
   try {
-    await run('wt.exe', args, {windowsHide: true, timeout: 6000});
+    const executable = await findWindowsExecutable('wt.exe');
+    if (!executable) throw new Error('Windows Terminal non trovato nel PATH.');
+    await run(executable, args, {windowsHide: true, timeout: 6000});
   } catch {
     throw new Error('Impossibile avviare il profilo Termigram. Apri Windows Terminal e scegli Termigram CLI dal menu dei profili.');
   }

@@ -1,120 +1,75 @@
 # Termigram
 
-Client Telegram minimale per Windows Terminal, con account personale, cartelle sincronizzate, immagini, link cliccabili e notifiche sonore. L’interfaccia e le scorciatoie sono personalizzabili.
+English · [Italiano](README.it.md)
 
-All’avvio compare la schermata ASCII **Termigram CLI**. Il layout passa automaticamente da due pannelli a uno quando restringi la finestra e dispone le scorciatoie nello spazio disponibile.
+Termigram is an unofficial Telegram client for Windows Terminal, built on Telegram’s TDLib. It syncs your chat folders and lets you read and send messages, paste screenshots, listen to voice notes, and open photos without leaving the terminal. The interface is currently in Italian.
 
-## Installazione su Windows
+## Install on Windows
 
-Installa Node.js 22 o successivo. Clona il repository privato con il tuo account GitHub e apri Windows Terminal nella cartella del progetto.
+You need Git, Node.js 22 or newer, and Windows Terminal. For voice notes and audio files, install a Windows build of FFmpeg that includes `ffplay.exe`, add its `bin` folder to your user `PATH`, and reopen the terminal. [Node.js downloads](https://nodejs.org/en/download) · [FFmpeg Windows builds](https://ffmpeg.org/download.html#build-windows)
 
 ```powershell
 git clone https://github.com/AndreaZero/termigram.git
 cd termigram
 npm.cmd ci --ignore-scripts
+npm.cmd start -- --doctor
 npm.cmd start -- --demo
 ```
 
-La demo contiene cartelle e chat di esempio. Puoi cambiare cartella, aprire l’immagine in **Messaggi salvati** e scrivere o allegare un file. Le operazioni della demo restano in memoria.
+`--doctor` checks that the native TDLib library loads. The demo works offline without a Telegram account. Open **Messaggi salvati** for a test photo or **Studio** for an audio sample. In **Studio**, press uppercase `N` to simulate a contact typing and sending a message.
 
-### Comando `termigram` da qualsiasi cartella
+To run Termigram from any folder, run `npm.cmd link --ignore-scripts` once in the checkout. Then use `termigram.cmd`, `termigram.cmd --demo`, or `termigram.cmd --doctor`. The linked command runs the current checkout.
 
-Esegui `npm.cmd link --ignore-scripts` una volta dalla cartella del progetto. Poi usa `termigram`, `termigram --demo` o `termigram --doctor` da qualsiasi cartella. Il comando punta alla copia locale del progetto e include le modifiche successive. Se PowerShell blocca lo script npm, usa `termigram.cmd`.
+## Connect your Telegram account
 
-## Primo accesso a Telegram
+1. Use a phone number already registered in an official Telegram app. Open [my.telegram.org](https://my.telegram.org/), enter your number with its country code, and follow the confirmation prompt. Keep the official app open so you can read the code if Telegram sends it there.
+2. Open **API development tools**. If the page already shows an app for your number, use its credentials. Otherwise create one. Use **Termigram** for **App title**, **termigram** for **Short name**, and **Desktop** for the platform if the form asks for it.
+3. Copy **App api_id** (a number) and **App api_hash** (32 hexadecimal characters). Run `npm.cmd start` in the checkout, or `termigram.cmd` if you linked it. Enter the two values in Termigram’s prompts. They are Telegram application credentials for a personal account session.
+4. Enter your phone number again with the country code. Follow Telegram’s prompts for the new device session. Depending on your account, Telegram can ask for a code, a confirmation from another device or email verification. If asked for the two-step verification password, use the password configured in Telegram.
+5. Wait for the chat list to appear. Termigram reuses the local profile and session on later launches. In **Saved Messages** (**Messaggi salvati**), you can send a test message to yourself.
 
-1. Apri [my.telegram.org](https://my.telegram.org/) e inserisci il numero del tuo account Telegram con il prefisso internazionale. Conferma con il codice che ricevi su Telegram.
-2. Apri **API development tools**. Se hai già registrato un’app, usa le credenziali mostrate. Altrimenti compila il modulo per crearla. Puoi usare `Termigram` come **App title**, `termigram` come **Short name** e **Desktop** come piattaforma.
-3. Recupera **App api_id**, un numero, e **App api_hash**, una stringa. Avvia `termigram` se hai registrato il comando, altrimenti usa `npm.cmd start` dalla cartella del progetto. Inserisci i due valori quando Termigram li chiede.
-4. Quando Telegram lo richiede, inserisci nel terminale il numero, il codice di accesso della nuova sessione e la password della verifica in due passaggi. Gli accessi successivi riusano il profilo locale.
+[Telegram application credentials](https://core.telegram.org/api/obtaining_api_id) · [Telegram sign-in and code delivery](https://core.telegram.org/api/auth)
 
-Conserva API hash, codici e password nel tuo ambiente personale. Le credenziali servono solo al primo avvio e puoi inserirle direttamente nel prompt di Termigram. [Guida ufficiale Telegram alle credenziali API](https://core.telegram.org/api/obtaining_api_id)
+### If sign-in fails
 
-`npm.cmd start -- --doctor` verifica che la libreria TDLib si carichi e risponda sul PC.
-
-## Uso
-
-Queste sono le scorciatoie predefinite. Puoi cambiare i tasti delle azioni dalle impostazioni.
-
-| Tasto | Azione |
+| What you see | What to check |
 | --- | --- |
-| `←` `→` o `Tab` | Dalla lista chat, cambia cartella |
-| `↑` `↓` e `Invio` | Scegli una chat. Nella conversazione, usa le frecce per selezionare i messaggi o scorrere quelli più alti della finestra. `Invio` apre il testo, la foto o l’audio |
-| `PgSu` `PgGiù` o `+` | Scorri una pagina di chat o caricane altre quando disponibili |
-| `PgSu` `PgGiù` in una chat | Scorri i messaggi di una pagina. Risalendo oltre i messaggi caricati, prosegui con quelli precedenti |
-| `i` | Scrivi un messaggio. Premi `Invio` per inviarlo |
-| `Ctrl+E` | Apri il selettore emoji nella chat. Scegli con le frecce e aggiungi al messaggio con `Invio`. `Esc` chiude il selettore |
-| `Ctrl+V` | In una chat, incolla il testo o uno screenshot dagli appunti. Per lo screenshot, controlla l’anteprima e premi `Invio` per spedire il PNG |
-| `Alt+V` | Leggi direttamente gli appunti se il terminale intercetta `Ctrl+V` |
-| `a` | Incolla o digita il percorso di un’immagine. Premi `Invio` per verificare il file, poi conferma l’invio |
-| `o` | Su una foto o nella sua anteprima, apri il visualizzatore nitido. Premi `1` per il 100%, `F` per adattare alla finestra e `Backspace` per tornare alla chat |
-| `r` | Aggiorna chat e messaggi |
-| `n` | Silenzia o riattiva il suono di Termigram |
-| `s` | Apri le impostazioni |
-| `l` | Sul messaggio selezionato, mostra i suoi link e l’indirizzo di destinazione |
-| `Backspace` (`⌫`) | Torna alla schermata precedente. Nei campi di testo cancella un carattere, oppure torna indietro se il campo è vuoto |
-| `Esc` | Chiudi Termigram |
+| `--doctor` fails | Check `node --version` and run `npm.cmd ci --ignore-scripts` in the checkout to reinstall the locked dependencies. |
+| A login code has not arrived | Check the Telegram service chat in the official app and follow the delivery method shown in the prompt. The website confirmation and the new client sign-in are separate steps. |
+| Telegram asks for a password after the code | Use the password for **Two-Step Verification** under **Settings → Privacy and Security** in Telegram. |
+| The saved API settings are wrong or you want to configure a different account | Close Termigram, terminate its session in Telegram if present, and rename the local `%LOCALAPPDATA%\Termigram` folder. Launch Termigram again to recreate the profile. This resets local settings and cache. |
 
-### Impostazioni
+### Session and local data
 
-Premi `s` dalla lista o da una chat. Puoi scegliere la palette, il layout adattivo o a colonna singola e il visualizzatore delle foto. Puoi attivare i suoni, mostrare i secondi negli orari e nascondere la legenda dei tasti. Le scorciatoie per scrivere, allegare, aprire foto e link, aggiornare e cambiare il suono sono personalizzabili.
+Only enter credentials and one-time codes in the official Telegram website or your own Termigram session, as appropriate. Keep the API hash, verification codes, password, local profile and database out of issues, screenshots and commits.
 
-Scegli **Matrix** in **Palette** per lo sfondo scuro e i verdi da terminale. I messaggi ricevuti sono a sinistra e quelli inviati a destra. Il testo va a capo in base alla larghezza del terminale. Con **Colore inviati** puoi scegliere il colore dei tuoi messaggi o usare quello della palette.
+Termigram stores its profile under `%LOCALAPPDATA%\Termigram`. Windows DPAPI protects the API credentials and database key for your Windows user. TDLib uses that key to encrypt its local database. Preferences are saved separately. Photos and audio downloaded for viewing or playback can be cached locally. To revoke access, open **Settings → Devices** in an official Telegram app and terminate the **Termigram** session. Closing the terminal keeps the session available for the next launch. [Windows DPAPI](https://learn.microsoft.com/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) · [Telegram session management](https://telegram.org/faq#q-my-phone-was-stolen-what-do-i-do)
 
-Usa le frecce per navigare, `Invio` per assegnare una nuova lettera e **Salva impostazioni** o `Ctrl+S` per applicare. `Backspace` annulla l’assegnazione in corso o torna alla schermata precedente. Le preferenze si salvano in `%LOCALAPPDATA%\Termigram\preferences.json`. In demo durano fino alla chiusura.
+## Use Termigram
 
-Per usare il **font del profilo Terminal**, scegli la misura nelle impostazioni, salva e chiudi Termigram. Poi esegui `termigram --terminal`, che apre il profilo dedicato **Termigram CLI**. Se Windows Terminal ha ancora in memoria il profilo precedente, riapri Windows Terminal e ripeti il comando. Nella scheda corrente puoi ingrandire o ridurre subito il font con `Ctrl` + `+` o `Ctrl` + `−`. [Dimensione font di Windows Terminal](https://learn.microsoft.com/windows/terminal/customize-settings/profile-appearance#font-size)
+| Shortcut | Action |
+| --- | --- |
+| `←` `→` or `Tab` | Switch folders from the chat list. |
+| `↑` `↓` and `Enter` | Select a chat or message. On a message, `Enter` opens its text, photo or audio. |
+| `Page Up` / `Page Down` | Scroll one page. Scroll up in a conversation to load older history. Press `+` in the chat list to load more when available. |
+| `i` then `Enter` | Compose and send a text message. |
+| `Ctrl+E` | Open the emoji picker in a chat or draft. Choose with the arrows, add with `Enter`, and close with `Esc`. |
+| `Ctrl+V` / `Alt+V` | Paste text or preview a clipboard screenshot. Press `Enter` to send it. Try `Alt+V` if Windows Terminal intercepts `Ctrl+V`. |
+| `a` then `Enter` | Enter an image path and confirm the attachment after validation. |
+| `o` on a photo | Open the Windows viewer. Press `1` for 100%, `F` to fit, or `Backspace` to return. |
+| `l` on a message | List web links in the selected message. Choose with the arrows and open with `Enter`. Windows Terminal also supports Ctrl+click. |
+| `r` / `n` / `s` | Refresh, toggle notification sounds, or open settings. |
+| `Backspace` / `Esc` | Go back or exit. In a text field, Backspace deletes the last character before going back. |
 
-`termigram --focus` apre una finestra dedicata in modalità Focus, con la barra del titolo e le schede nascoste. Per attivare o disattivare la stessa modalità nella finestra corrente, apri la palette di Windows Terminal con `Ctrl+Shift+P` e scegli **Toggle focus mode**. [Modalità Focus di Windows Terminal](https://learn.microsoft.com/windows/terminal/tips-and-tricks#focus-mode)
+- **Chats and read state.** Folders, pinned chats and archive order come from Telegram. When the chat is in focus, Termigram reports reads up to the last visible message. Outgoing messages show `…` while queued, `!` on failure, `✓` when sent and `✓✓` when Telegram reports them as read. The header shows available presence and typing status. Telegram also receives your typing activity from the composer.
+- **Photos.** Open a photo with `Enter`. A terminal with Sixel support can show it in color. Other terminals use a block preview. You can attach JPEG, PNG and WebP up to 10 MB. Clipboard screenshots are sent as PNG files. Spoiler and self-destructing photos stay closed.
+- **Audio.** Select a voice note (**Vocale**) or audio file (**Audio**) and press `Enter` to play it. Press `Enter` again on the same message to stop. If playback is unavailable, check `ffplay -version` in the same terminal.
+- **Notifications.** A new message in another chat can show a notice in the status bar. Leave Termigram open for notifications in the background. Sound follows Telegram’s notification settings and Termigram’s sound toggle.
+- **Settings.** Press `s` to change the color palette, layout, image viewer, sounds, font size and configurable shortcuts. Save with `Ctrl+S` or **Salva impostazioni**. The **Matrix** palette uses a dark green theme.
+- **Windows Terminal profile.** Run `termigram.cmd --terminal` to apply the saved font size in a dedicated **Termigram CLI** profile. Use `termigram.cmd --focus` for a dedicated focus-mode window. [Windows Terminal font settings](https://learn.microsoft.com/windows/terminal/customize-settings/profile-appearance#font-size) · [Focus mode](https://learn.microsoft.com/windows/terminal/tips-and-tricks#focus-mode)
 
-### Link nei messaggi
+## Development
 
-Su Windows Terminal puoi aprire i link HTTP e HTTPS direttamente dal messaggio con **Ctrl+clic**. Se un messaggio contiene più link o ha un link sotto un’etichetta, premi `l` sul messaggio per vedere i domini. Seleziona il link e premi `Invio` per aprirlo nel browser. [Link in Windows Terminal](https://learn.microsoft.com/windows/terminal/tips-and-tricks#open-a-hyperlink)
+Run `npm.cmd test` for the local test suite and `npm.cmd start -- --demo` to try the interface without signing in. Close Termigram before updating with `git pull --ff-only` and `npm.cmd ci --ignore-scripts`.
 
-### Immagini e cartelle
-
-In Windows Terminal recente, `Invio` apre le foto a colori con grafica Sixel dopo aver verificato il supporto del terminale. La vista Sixel adatta l’immagine alla finestra e usa fino a 256 colori. Su terminali senza Sixel resta l’anteprima ANSI a mezzi blocchi. `o` apre la versione ricevuta da Telegram, alla sua risoluzione, in una finestra Windows.
-
-JPEG, PNG e WebP sono supportati fino a 10 MB. I JPEG compatibili vengono inviati come foto, PNG e WebP come file immagine. Gli screenshot incollati partono come PNG per mantenere nitidi testo e dettagli. L’immagine viene scaricata quando la apri. Le foto protette da spoiler o autodistruzione restano chiuse.
-
-Termigram usa le cartelle del tuo account e l’ordine delle chat fornito da Telegram, inclusi i fissati. **Tutte** corrisponde alla lista principale, **Archivio** apre le chat archiviate. Per creare, modificare o riordinare le cartelle usa Telegram. Quando apri una chat, Termigram carica fino a 40 messaggi recenti. Risali con `↑` o `PgSu` per caricare i precedenti a blocchi.
-
-Termigram tiene in RAM i messaggi recenti delle ultime 24 chat consultate. TDLib conserva le cronologie già caricate nel database locale cifrato e le riutilizza anche dopo un riavvio. La chat aperta riceve gli aggiornamenti in background. Le immagini vengono scaricate quando le apri.
-
-Quando apri una chat in primo piano, Termigram comunica a Telegram la lettura fino all’ultimo messaggio visibile. Il contatore si aggiorna con lo stato restituito da Telegram. I messaggi in uscita mostrano `…` mentre sono in coda, `!` se l’invio fallisce, `✓` quando sono inviati e `✓✓` quando Telegram li segnala come letti. Nei gruppi la doppia spunta segue lo stato aggregato di Telegram.
-
-Nelle chat private e nei canali il nome appare nell’intestazione. Nei gruppi il mittente appare quando cambia. Nelle chat private aperte vedi lo stato online o l’ultimo accesso condiviso dal contatto su Telegram. La chat con te stesso si chiama **Messaggi salvati**.
-
-Nella chat aperta compare **Sta scrivendo…** quando Telegram segnala che qualcuno sta componendo un messaggio. Termigram segnala la tua attività mentre modifichi la bozza e la ferma quando smetti di scrivere o invii il messaggio.
-
-### Vocali e file audio
-
-Seleziona un messaggio **Vocale** o **Audio** e premi `Invio` per ascoltarlo. Premi di nuovo `Invio` sullo stesso messaggio per fermarlo. Puoi continuare a usare la chat durante la riproduzione. Termigram usa `ffplay` da FFmpeg, che deve essere nel `PATH` di Windows. Puoi verificare la disponibilità con `ffplay -version`.
-
-### Nuovi messaggi e suono
-
-Per le notifiche di una chat diversa da quella aperta, in basso compare **Nuovo messaggio** con il nome della chat e, nei gruppi, quello del mittente quando disponibile. Accanto alle chat resta il contatore dei non letti.
-
-All’arrivo di un messaggio, il nome della chat nella lista si illumina per circa due secondi anche quando il terminale è in secondo piano.
-
-Per i nuovi messaggi con avviso sonoro, Termigram riproduce `notification.wav` anche quando il terminale è in secondo piano. Se un’azione fallisce, riproduce `error.wav`. I due file sono in `src/sounds` insieme agli MP3 originali. Il volume segue Windows. Premi `n` per silenziare o riattivare entrambi i suoni. La scelta viene salvata nelle preferenze. Per ricevere nuovi avvisi, lascia Termigram aperto. [Notifiche TDLib](https://core.telegram.org/tdlib/notification-api)
-
-In `termigram --demo` apri **Studio** per ascoltare l’audio di prova. Premi `N` maiuscola per simulare Giulia che scrive e, dopo pochi secondi, invia un messaggio. Puoi provarlo anche dalla lista o da **Messaggi salvati** per vedere la notifica di un’altra chat.
-
-## Interfaccia e dati locali
-
-- `src/theme.js` definisce palette, animazione di caricamento e soglia per passare da due colonne a una. `src/shell.js` contiene intestazione, schede e barra dei comandi.
-- `src/app.js` contiene layout, navigazione e scorciatoie.
-- `src/telegram.js` collega l’interfaccia a TDLib. `src/demo.js` permette di provarla offline.
-- Il profilo si trova in `%LOCALAPPDATA%\Termigram`. Windows DPAPI protegge le credenziali e la chiave della sessione per l’utente corrente. TDLib usa quella chiave per cifrare il database. I media vengono scaricati in una cartella separata e il client chiede a TDLib di rimuoverli dopo la lettura per l’anteprima.
-- Per revocare l’accesso, termina la sessione **Termigram** da **Impostazioni → Dispositivi** nell’app Telegram.
-
-## Verifiche locali
-
-Esegui `npm.cmd test` per verificare cartelle, lettura e spunte, screenshot, notifiche, salvataggio delle preferenze e gestione dei link. Usa `npm.cmd start -- --demo` per provare l’interfaccia senza un account.
-
-## Verifica di telegram-console
-
-La revisione esaminata è `a36f362` (versione 0.6.0). Su Windows sono riusciti build, typecheck e avvio con `--help`. La suite upstream, avviata isolando la configurazione, ha riportato 457 test riusciti e 33 falliti. L’accesso a un account reale è rimasto fuori dal collaudo. [Sorgente della revisione](https://github.com/mxmkhv/telegram-console/tree/a36f362a7b8459731117f4e54e28a6588c9219c0)
-
-Il client upstream usa GramJS e salva la sessione riutilizzabile in chiaro. L’audit ha segnalato avvisi nelle dipendenze risolte, comprese dipendenze di sviluppo. Il sorgente contiene già l’invio da appunti e un visualizzatore con grafica Kitty dove supportata e blocchi ANSI come alternativa. Colori e alcuni dettagli sono configurabili dagli skin, mentre il layout si modifica nei componenti Ink. [Configurazione e sessione upstream](https://github.com/mxmkhv/telegram-console/blob/a36f362a7b8459731117f4e54e28a6588c9219c0/src/config/index.ts) · [Skin upstream](https://github.com/mxmkhv/telegram-console/blob/a36f362a7b8459731117f4e54e28a6588c9219c0/src/config/skins.ts)
+Termigram covers a subset of the official client’s features. Support for Telegram’s official sponsored messages in channels is pending. [Telegram API Terms of Service](https://core.telegram.org/api/terms)

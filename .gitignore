@@ -4,3 +4,8 @@ node_modules/
 .env.*
 profile.dat
 *.log
+/Termigram/
+/database/
+/media/
+/preferences.json
+/preferences-*.tmp

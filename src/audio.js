@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process';
-import {isAbsolute} from 'node:path';
+import {dirname, isAbsolute} from 'node:path';
+import {findWindowsExecutable} from './windows-executable.js';
 
 const audioExtensions = /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|aif|aiff|amr)$/i;
 
@@ -24,10 +25,14 @@ export function audioContent(content, selfDestruct) {
 export async function playAudio(path, {signal, onStart} = {}) {
   signal?.throwIfAborted();
   if (!isAbsolute(path)) throw new Error('Percorso audio non valido.');
+  const executable = process.platform === 'win32' ? await findWindowsExecutable('ffplay.exe') : 'ffplay';
+  signal?.throwIfAborted();
+  const missingPlayer = () => new Error('Per ascoltare l’audio, aggiungi ffplay (FFmpeg) al PATH.');
+  if (!executable) throw missingPlayer();
 
-  const player = spawn('ffplay', ['-nodisp', '-autoexit', '-vn', '-loglevel', 'error',
+  const player = spawn(executable, ['-nodisp', '-autoexit', '-vn', '-loglevel', 'error',
     '-protocol_whitelist', 'file', '-format_whitelist', 'ogg,mp3,mov,matroska,webm,flac,wav,aac,aiff,amr', '-i', path],
-  {signal, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe']});
+  {signal, cwd: isAbsolute(executable) ? dirname(executable) : undefined, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe']});
   await new Promise((resolve, reject) => {
     let launchError;
     let failed = false;
@@ -36,7 +41,7 @@ export async function playAudio(path, {signal, onStart} = {}) {
     player.on('error', error => { launchError = error; });
     player.once('close', code => {
       if (signal?.aborted) reject(signal.reason);
-      else if (launchError?.code === 'ENOENT') reject(new Error('Per ascoltare l’audio, aggiungi ffplay (FFmpeg) al PATH.'));
+      else if (launchError?.code === 'ENOENT') reject(missingPlayer());
       else if (launchError || code !== 0 || failed) reject(new Error('Riproduzione audio non riuscita.'));
       else resolve();
     });

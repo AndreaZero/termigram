@@ -12,6 +12,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "debug": "4.4.3",
     "ink": "8.0.0",
     "prebuilt-tdlib": "0.1008071.0",
     "react": "19.3.1",
