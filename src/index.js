@@ -1,14 +1,27 @@
 #!/usr/bin/env node
 import {createElement} from 'react';
+import {dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {render} from 'ink';
 import {App} from './app.js';
 import {createDemo} from './demo.js';
 import {readPreferences, writePreferences} from './preferences.js';
+import {welcomeLines} from './welcome.js';
 
 async function main() {
   const [option, ...extra] = process.argv.slice(2);
   if (option === '--help' || option === '-h') {
-    console.log('Termigram\n\n  termigram           Apri Telegram\n  termigram --demo    Prova senza account\n  termigram --doctor  Verifica TDLib');
+    console.log('Termigram\n\n  termigram             Apri Telegram\n  termigram --demo      Prova senza account\n  termigram --doctor    Verifica TDLib\n  termigram --terminal  Apri il profilo con il font scelto\n  termigram --focus     Apri una finestra senza barra del titolo e schede');
+    return;
+  }
+  if ((option === '--terminal' || option === '--focus') && !extra.length) {
+    const {profileDirectory} = await import('./profile.js');
+    const {launchTerminal} = await import('./terminal-profile.js');
+    const directory = profileDirectory();
+    const preferences = await readPreferences(directory);
+    await launchTerminal(dirname(directory), preferences.fontSize, process.execPath, fileURLToPath(import.meta.url), {
+      focus: option === '--focus',
+    });
     return;
   }
   if (option === '--doctor' && !extra.length) {
@@ -20,6 +33,7 @@ async function main() {
   }
   if (extra.length || (option && option !== '--demo')) throw new Error('Opzione non valida. Usa termigram --help.');
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('Avvia Termigram in un terminale interattivo.');
+  process.stdout.write(`${welcomeLines(process.stdout.columns - 1, process.stdout.rows).join('\n')}\n\n`);
 
   const demo = option === '--demo';
   let service;
@@ -36,7 +50,7 @@ async function main() {
   }
   try {
     await render(createElement(App, {service, demo, initialPreferences: preferences, storePreferences}),
-      {patchConsole: false, incrementalRendering: true, alternateScreen: true}).waitUntilExit();
+      {patchConsole: false, alternateScreen: true}).waitUntilExit();
   } finally {
     await service.close();
   }

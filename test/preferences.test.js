@@ -13,7 +13,7 @@ test('preferenze valide persistono e le impostazioni precedenti ricevono i valor
     const prefs = bindShortcut({...defaults, palette: 'violet', sound: false}, 'compose', 'w');
     await writePreferences(directory, prefs);
     assert.deepEqual(await readPreferences(directory), prefs);
-    const next = {...prefs, layout: 'single', viewer: 'window'};
+    const next = {...prefs, palette: 'matrix', outgoingColor: 'rose', layout: 'single', viewer: 'window', showLegend: false};
     await writePreferences(directory, next);
     assert.deepEqual(await readPreferences(directory), next);
     await writeFile(file, '{"sound":false}');
@@ -29,5 +29,5 @@ test('preferenze valide persistono e le impostazioni precedenti ricevono i valor
 test('le scorciatoie duplicate e riservate non possono bloccare le impostazioni', () => {
   assert.throws(() => bindShortcut(defaults, 'links', 's'), /impostazioni/);
   assert.throws(() => bindShortcut(defaults, 'links', 'i'), /già assegnata/);
-  assert.deepEqual(resolvePreferences({keys: {links: 'i'}, palette: ['mint'], layout: 'invalid'}), defaults);
+  assert.deepEqual(resolvePreferences({keys: {links: 'i'}, palette: ['mint'], layout: 'invalid', outgoingColor: 'invalid'}), defaults);
 });

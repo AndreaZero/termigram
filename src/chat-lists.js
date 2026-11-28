@@ -9,11 +9,25 @@ function listId(list) {
 
 export function createChatLists(client) {
   let folders = [main, archive];
+  let selfUserId;
   const chats = new Map();
+  const inbox = new Map();
+  const outbox = new Map();
   const positions = new Map();
   const loading = new Map();
   const started = new Set();
   const exhausted = new Set();
+
+  function privateUserId(chatId) {
+    const type = chats.get(chatId)?.type;
+    return type?._ === 'chatTypePrivate' && type.user_id !== selfUserId ? type.user_id : undefined;
+  }
+
+  function title(chatId) {
+    const chat = chats.get(chatId);
+    if (chat?.type?._ === 'chatTypePrivate' && chat.type.user_id === selfUserId) return 'Messaggi salvati';
+    return chat?.title;
+  }
 
   function setPosition(chatId, position) {
     const id = listId(position.list);
@@ -50,7 +64,9 @@ export function createChatLists(client) {
       }
       case 'updateNewChat': {
         const chat = update.chat;
-        chats.set(chat.id, {id: chat.id, title: chat.title, unread: chat.unread_count});
+        chats.set(chat.id, {id: chat.id, title: chat.title, unread: chat.unread_count, ...(chat.type && {type: chat.type})});
+        inbox.set(chat.id, chat.last_read_inbox_message_id ?? 0);
+        outbox.set(chat.id, chat.last_read_outbox_message_id ?? 0);
         replacePositions(chat.id, chat.positions);
         return 'chats';
       }
@@ -66,9 +82,15 @@ export function createChatLists(client) {
         const chat = chats.get(update.chat_id);
         if (!chat) return;
         if (update._ === 'updateChatTitle') chat.title = update.title;
-        else chat.unread = update.unread_count;
+        else {
+          chat.unread = update.unread_count;
+          if (update.last_read_inbox_message_id !== undefined) inbox.set(update.chat_id, update.last_read_inbox_message_id);
+        }
         return 'chats';
       }
+      case 'updateChatReadOutbox':
+        outbox.set(update.chat_id, update.last_read_outbox_message_id);
+        return 'outbox';
     }
   }
 
@@ -76,7 +98,7 @@ export function createChatLists(client) {
     const items = [...(positions.get(id) ?? [])].filter(([chatId]) => chats.has(chatId));
     items.sort(([a, x], [b, y]) => x.order === y.order ? b - a : x.order > y.order ? -1 : 1);
     return {
-      items: items.slice(0, limit).map(([chatId, {pinned}]) => ({...chats.get(chatId), pinned})),
+      items: items.slice(0, limit).map(([chatId, {pinned}]) => ({...chats.get(chatId), title: title(chatId), pinned})),
       more: items.length > limit || !exhausted.has(id),
     };
   }
@@ -101,5 +123,7 @@ export function createChatLists(client) {
     return snapshot(id, limit);
   }
 
-  return {apply, folders: () => folders, load, snapshot, title: chatId => chats.get(chatId)?.title};
+  return {apply, folders: () => folders, load, snapshot, title, type: chatId => chats.get(chatId)?.type,
+    privateUserId, setSelfUser: userId => { selfUserId = userId; },
+    readInbox: chatId => inbox.get(chatId) ?? 0, readOutbox: chatId => outbox.get(chatId) ?? 0};
 }

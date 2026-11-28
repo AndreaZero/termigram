@@ -61,7 +61,8 @@ $window.WindowStartupLocation = 'CenterScreen'
 $window.Content = $image
 $window.Add_PreviewKeyDown({
   param($sender, $event)
-  if ($event.Key -eq 'Escape') { $window.Close(); return }
+  if ($event.Key -eq 'Escape') { $window.Tag = 'exit'; $window.Close(); return }
+  if ($event.Key -eq 'Back') { $window.Close(); return }
   if ($event.Key -in @('D1', 'NumPad1') -and $window.Content -eq $image) {
     $window.Content = $null
     $scale = [Windows.Media.VisualTreeHelper]::GetDpi($window)
@@ -80,15 +81,16 @@ $window.Add_PreviewKeyDown({
   }
 })
 [void]$application.Run($window)
+if ($window.Tag -eq 'exit') { 'exit' }
 `;
 
-function windowsImageHelper(script, {data, timeout, errorMessage}) {
+function windowsImageHelper(script, {data, timeout, signal, errorMessage}) {
   if (process.platform !== 'win32') throw new Error('Questa funzione richiede Windows.');
   const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const code = Buffer.from(script, 'utf16le').toString('base64');
   return new Promise((resolve, reject) => {
     const child = execFile(powershell, ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', code], {
-      windowsHide: true, timeout, maxBuffer: Math.ceil(maxPhotoBytes * 4 / 3) + 1024,
+      windowsHide: true, timeout, signal, maxBuffer: Math.ceil(maxPhotoBytes * 4 / 3) + 1024,
     }, (error, stdout) => error ? reject(new Error(errorMessage)) : resolve(stdout));
     child.stdin.on('error', () => reject(new Error(errorMessage)));
     child.stdin.end(data?.toString('base64'));
@@ -106,7 +108,9 @@ export async function readWindowsClipboard() {
   return {image: {data, width, height}};
 }
 
-export async function showWindowsImage(input) {
+export async function showWindowsImage(input, {signal} = {}) {
   const data = await windowsPreviewPng(input);
-  await windowsImageHelper(viewerScript, {data, errorMessage: 'Non riesco ad aprire il visualizzatore di Windows.'});
+  signal?.throwIfAborted();
+  const result = await windowsImageHelper(viewerScript, {data, signal, errorMessage: 'Non riesco ad aprire il visualizzatore di Windows.'});
+  return result.trim() === 'exit';
 }

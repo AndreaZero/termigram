@@ -11,7 +11,11 @@ test('trasferisce lo screenshot in memoria senza ricomprimerlo', async () => {
     const [{chat_id, input_message_content}] = requests;
     assert.equal(chat_id, 37);
     assert.equal(input_message_content._, 'inputMessageDocument');
-    const {conversion, original_path, expected_size} = input_message_content.document;
+    const document = input_message_content.document;
+    assert.equal(document._, 'inputDocument');
+    assert.equal(document.disable_content_type_detection, true);
+    const {_: type, conversion, original_path, expected_size} = document.document;
+    assert.equal(type, 'inputFileGenerated');
     assert.equal(original_path, 'Screenshot.png');
     assert.equal(expected_size, data.length);
 
@@ -34,7 +38,8 @@ test('ferma la generazione quando TDLib annulla il caricamento', async () => {
   }});
   try {
     await upload.send(37, Buffer.alloc(600_000));
-    await upload.update({_: 'updateFileGenerationStart', conversion: requests[0].input_message_content.document.conversion, generation_id: '18'});
+    const {conversion} = requests[0].input_message_content.document.document;
+    await upload.update({_: 'updateFileGenerationStart', conversion, generation_id: '18'});
     assert.deepEqual(requests.map(request => request._), ['sendMessage', 'writeGeneratedFilePart']);
   } finally { upload.close(); }
 });

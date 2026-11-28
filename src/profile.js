@@ -38,12 +38,16 @@ function dpapi(operation, input) {
   });
 }
 
-export async function loadProfile() {
+export function profileDirectory() {
   const base = process.env.LOCALAPPDATA;
   if (process.platform !== 'win32' || !base || !isAbsolute(base)) {
     throw new Error('Il profilo Telegram richiede Windows. La demo è disponibile con --demo.');
   }
-  const directory = join(base, 'Termigram');
+  return join(base, 'Termigram');
+}
+
+export async function loadProfile() {
+  const directory = profileDirectory();
   await mkdir(directory, {recursive: true});
   const path = join(directory, 'profile.dat');
   const existing = await readFile(path).catch(error => {

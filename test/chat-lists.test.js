@@ -58,3 +58,22 @@ test('completa pagine parziali, condivide le richieste e riconosce fine lista', 
   await lists.load('folder:4', 5);
   assert.equal(requests.length, 4);
 });
+
+test('identifica Messaggi salvati dall’utente della chat privata', () => {
+  const lists = createChatLists({});
+  const own = newChat(11, [position(main, '100'), position(archive, '75')]);
+  own.chat.type = {_: 'chatTypePrivate', user_id: 11};
+  const other = newChat(22, [position(main, '99')]);
+  other.chat.type = {_: 'chatTypePrivate', user_id: 22};
+  other.chat.title = own.chat.title;
+  lists.apply(own);
+  lists.apply(other);
+  lists.setSelfUser(11);
+  lists.apply({_: 'updateChatTitle', chat_id: 11, title: 'Nome cambiato'});
+
+  assert.deepEqual(lists.snapshot('all', 40).items.map(chat => chat.title), ['Messaggi salvati', other.chat.title]);
+  assert.equal(lists.snapshot('archive', 40).items[0].title, 'Messaggi salvati');
+  assert.equal(lists.title(11), 'Messaggi salvati');
+  assert.equal(lists.privateUserId(11), undefined);
+  assert.equal(lists.privateUserId(22), 22);
+});

@@ -1,5 +1,6 @@
 import {execFile} from 'node:child_process';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 export function createMessageAlerts(startedAt = Math.floor(Date.now() / 1000)) {
   const seen = new Set();
@@ -31,10 +32,17 @@ export function createMessageAlerts(startedAt = Math.floor(Date.now() / 1000)) {
   };
 }
 
-export function playWindowsNotification() {
+function playWindowsSound(file) {
   if (process.platform !== 'win32') return;
   const executable = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  execFile(executable, ['-NoProfile', '-NonInteractive', '-Command',
-    '$ErrorActionPreference = "Stop"\n[System.Media.SystemSounds]::Asterisk.Play()\nStart-Sleep -Milliseconds 900'],
-  {windowsHide: true, timeout: 5000}, () => {});
+  return execFile(executable, ['-NoProfile', '-NonInteractive', '-Command',
+    '$ErrorActionPreference = "Stop"\n$player = [System.Media.SoundPlayer]::new($env:TERMIGRAM_SOUND_FILE)\n'
+    + 'try { $player.PlaySync() } finally { $player.Dispose() }'], {
+    env: {...process.env, TERMIGRAM_SOUND_FILE: fileURLToPath(file)},
+    windowsHide: true,
+    timeout: 5000,
+  }, () => {});
 }
+
+export const playWindowsNotification = () => playWindowsSound(new URL('./sounds/notification.wav', import.meta.url));
+export const playWindowsError = () => playWindowsSound(new URL('./sounds/error.wav', import.meta.url));

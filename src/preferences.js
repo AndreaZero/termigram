@@ -2,16 +2,25 @@ import {randomUUID} from 'node:crypto';
 import {readFile, rename, unlink, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
-export const palettes = {mint: 'Menta', violet: 'Viola', azure: 'Azzurro', amber: 'Ambra'};
+export const palettes = {mint: 'Menta', matrix: 'Matrix', violet: 'Viola', azure: 'Azzurro', amber: 'Ambra'};
 export const layouts = {auto: 'Adattivo', single: 'Colonna singola'};
 export const viewers = {auto: 'Automatico', window: 'Finestra Windows', ansi: 'Blocchi ANSI'};
+export const fontSizes = {9: '9 pt', 10: '10 pt', 11: '11 pt', 12: '12 pt', 14: '14 pt', 16: '16 pt', 18: '18 pt', 20: '20 pt', 24: '24 pt'};
+export const outgoingColors = {
+  theme: {label: 'Dal tema'},
+  green: {label: 'Verde', color: '#78f5a2', backgroundColor: '#11291b'},
+  cyan: {label: 'Azzurro', color: '#85e0ff', backgroundColor: '#102631'},
+  violet: {label: 'Viola', color: '#d6b7ff', backgroundColor: '#241d36'},
+  amber: {label: 'Ambra', color: '#ffd18c', backgroundColor: '#302414'},
+  rose: {label: 'Rosa', color: '#ffaec6', backgroundColor: '#321d27'},
+};
 
 export const shortcutLabels = {
   compose: 'Scrivi', attach: 'Allega', links: 'Mostra link', original: 'Apri foto originale', refresh: 'Aggiorna', sound: 'Cambia suono',
 };
 
 export const defaults = Object.freeze({
-  palette: 'mint', layout: 'auto', viewer: 'auto', sound: true,
+  palette: 'mint', outgoingColor: 'theme', layout: 'auto', viewer: 'auto', sound: true, showSeconds: false, fontSize: '12', showLegend: true,
   keys: Object.freeze({compose: 'i', attach: 'a', links: 'l', original: 'o', refresh: 'r', sound: 'n'}),
 });
 
@@ -25,9 +34,13 @@ export function resolvePreferences(value) {
   }));
   return {
     palette: listed(palettes, value?.palette) ? value.palette : defaults.palette,
+    outgoingColor: listed(outgoingColors, value?.outgoingColor) ? value.outgoingColor : defaults.outgoingColor,
     layout: listed(layouts, value?.layout) ? value.layout : defaults.layout,
     viewer: listed(viewers, value?.viewer) ? value.viewer : defaults.viewer,
     sound: typeof value?.sound === 'boolean' ? value.sound : defaults.sound,
+    showSeconds: typeof value?.showSeconds === 'boolean' ? value.showSeconds : defaults.showSeconds,
+    fontSize: listed(fontSizes, value?.fontSize) ? value.fontSize : defaults.fontSize,
+    showLegend: typeof value?.showLegend === 'boolean' ? value.showLegend : defaults.showLegend,
     keys: new Set(Object.values(keys)).size === Object.keys(keys).length ? keys : {...defaults.keys},
   };
 }

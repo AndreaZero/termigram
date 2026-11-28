@@ -42,8 +42,11 @@ export function createClipboardUpload(client) {
       waiting.set(conversion, {data, timer});
       try {
         return await client.invoke({_: 'sendMessage', chat_id: chatId, input_message_content: {
-          _: 'inputMessageDocument', disable_content_type_detection: true,
-          document: {_: 'inputFileGenerated', original_path: 'Screenshot.png', conversion, expected_size: data.length},
+          _: 'inputMessageDocument',
+          document: {
+            _: 'inputDocument', disable_content_type_detection: true,
+            document: {_: 'inputFileGenerated', original_path: 'Screenshot.png', conversion, expected_size: data.length},
+          },
         }});
       } catch (error) {
         release(conversion);
