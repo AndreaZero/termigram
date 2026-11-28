@@ -32,17 +32,19 @@ export function createMessageAlerts(startedAt = Math.floor(Date.now() / 1000)) {
   };
 }
 
-function playWindowsSound(file) {
+function playSound(file) {
+  const path = fileURLToPath(file);
+  if (process.platform === 'darwin') return execFile('/usr/bin/afplay', [path], {timeout: 5000}, () => {});
   if (process.platform !== 'win32') return;
   const executable = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   return execFile(executable, ['-NoProfile', '-NonInteractive', '-Command',
     '$ErrorActionPreference = "Stop"\n$player = [System.Media.SoundPlayer]::new($env:TERMIGRAM_SOUND_FILE)\n'
     + 'try { $player.PlaySync() } finally { $player.Dispose() }'], {
-    env: {...process.env, TERMIGRAM_SOUND_FILE: fileURLToPath(file)},
+    env: {...process.env, TERMIGRAM_SOUND_FILE: path},
     windowsHide: true,
     timeout: 5000,
   }, () => {});
 }
 
-export const playWindowsNotification = () => playWindowsSound(new URL('./sounds/notification.wav', import.meta.url));
-export const playWindowsError = () => playWindowsSound(new URL('./sounds/error.wav', import.meta.url));
+export const playNotificationSound = () => playSound(new URL('./sounds/notification.wav', import.meta.url));
+export const playErrorSound = () => playSound(new URL('./sounds/error.wav', import.meta.url));

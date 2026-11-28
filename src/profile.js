@@ -1,9 +1,11 @@
 import {execFile} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {homedir} from 'node:os';
 import {isAbsolute, join} from 'node:path';
 import {createInterface} from 'node:readline/promises';
 import {Writable} from 'node:stream';
+import {readMacProfile, writeMacProfile} from './macos-profile.js';
 
 export async function ask(label, hidden = false) {
   const output = hidden ? new Writable({write(_value, _encoding, done) { done(); }}) : process.stdout;
@@ -39,33 +41,47 @@ function dpapi(operation, input) {
 }
 
 export function profileDirectory() {
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Termigram');
   const base = process.env.LOCALAPPDATA;
   if (process.platform !== 'win32' || !base || !isAbsolute(base)) {
-    throw new Error('Il profilo Telegram richiede Windows. La demo è disponibile con --demo.');
+    throw new Error('Profilo locale non disponibile. Termigram supporta macOS e Windows.');
   }
   return join(base, 'Termigram');
 }
 
-export async function loadProfile() {
-  const directory = profileDirectory();
-  await mkdir(directory, {recursive: true});
-  const path = join(directory, 'profile.dat');
+async function readWindowsProfile(path) {
   const existing = await readFile(path).catch(error => {
     if (error.code !== 'ENOENT') throw error;
   });
-  if (existing) {
-    const profile = JSON.parse((await dpapi('Unprotect', existing)).toString('utf8'));
-    return {...profile, directory};
-  }
+  if (existing) return dpapi('Unprotect', existing);
+}
 
+async function promptProfile() {
   process.stdout.write('Copia API ID e API hash da https://my.telegram.org/apps\n');
   const apiId = Number((await ask('API ID: ')).trim());
   const apiHash = (await ask('API hash: ', true)).trim();
   if (!Number.isInteger(apiId) || apiId < 1 || apiId > 2147483647 || !/^[\da-f]{32}$/i.test(apiHash)) {
     throw new Error('Controlla API ID e API hash e riavvia Termigram.');
   }
-  const profile = {apiId, apiHash, databaseEncryptionKey: randomBytes(32).toString('base64')};
-  const protectedData = await dpapi('Protect', Buffer.from(JSON.stringify(profile)));
-  await writeFile(path, protectedData, {flag: 'wx'});
+  return {apiId, apiHash, databaseEncryptionKey: randomBytes(32).toString('base64')};
+}
+
+export async function loadProfile() {
+  const directory = profileDirectory();
+  const mac = process.platform === 'darwin';
+  const path = join(directory, 'profile.dat');
+  const data = mac ? await readMacProfile() : await readWindowsProfile(path);
+  if (mac && !data) {
+    const database = await stat(join(directory, 'database'), {throwIfNoEntry: false});
+    if (database) throw new Error('Chiave del database assente dal Portachiavi. Ripristina la voce Termigram o rinomina la cartella locale prima di creare una nuova sessione.');
+  }
+
+  const profile = data ? JSON.parse(data.toString('utf8')) : await promptProfile();
+  await mkdir(directory, {recursive: true, mode: 0o700});
+  if (!data) {
+    const serialized = Buffer.from(JSON.stringify(profile));
+    if (mac) await writeMacProfile(serialized);
+    else await writeFile(path, await dpapi('Protect', serialized), {flag: 'wx'});
+  }
   return {...profile, directory};
 }

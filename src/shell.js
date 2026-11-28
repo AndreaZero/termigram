@@ -64,7 +64,7 @@ const shortcuts = {
   clipboard: [['↵', 'Invia screenshot'], ['original', 'Originale'], ['⌫', 'Annulla']],
   image: [['original', 'Originale'], ['⌫', 'Messaggi']],
   detail: [['↑↓', 'Scorri'], ['⌫', 'Messaggi']],
-  links: [['↑↓', 'Seleziona'], ['↵', 'Apri nel browser'], ['Ctrl+clic', 'Apri link'], ['⌫', 'Indietro']],
+  links: [['↑↓', 'Seleziona'], ['↵', 'Apri nel browser'], ['⌫', 'Indietro']],
 };
 
 export function footerRows({mode, more, cols, rows, preferences, hasLinks, demo, audioAction}) {
@@ -76,7 +76,11 @@ export function footerRows({mode, more, cols, rows, preferences, hasLinks, demo,
   if (mode === 'messages' && audioAction) keys[0] = ['↵', audioAction];
   if (mode === 'chats' && more) keys.splice(4, 0, ['+', 'Altre']);
   if (mode === 'messages' && hasLinks) keys.splice(1, 0, ['links', 'Link']);
-  if (mode === 'detail' && hasLinks) keys.splice(1, 0, ['links', 'Link'], ['Ctrl+clic', 'Apri']);
+  if (mode === 'detail' && hasLinks) {
+    keys.splice(1, 0, ['links', 'Link']);
+    if (process.platform === 'win32') keys.splice(2, 0, ['Ctrl+clic', 'Apri']);
+  }
+  if (mode === 'links' && process.platform === 'win32') keys.splice(2, 0, ['Ctrl+clic', 'Apri link']);
   if (mode === 'chats' || mode === 'messages') {
     keys.push(['sound', preferences.sound ? 'Silenzia' : 'Attiva suono']);
     if (demo) keys.push(['N', 'Simula']);

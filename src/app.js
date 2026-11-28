@@ -3,8 +3,9 @@ import {Box, Text, useApp, useInput, usePaste, useStdin, useStdout} from 'ink';
 import stringWidth from 'string-width';
 import {localPhoto, previewImage} from './images.js';
 import {readWindowsClipboard, showWindowsImage} from './windows-images.js';
+import {readMacClipboard, showMacImage} from './macos-images.js';
 import {terminalImage} from './terminal-image.js';
-import {playWindowsError, playWindowsNotification} from './notifications.js';
+import {playErrorSound, playNotificationSound} from './notifications.js';
 import {hyperlink, linkedSegments, openWebLink, safeText as line} from './links.js';
 import {defaults} from './preferences.js';
 import {SettingsView} from './settings-view.js';
@@ -18,6 +19,9 @@ import {createDraftTyping, typingLabel} from './chat-typing.js';
 import {EmojiPicker, emojiColumns, emojis} from './emoji-picker.js';
 import {playAudio} from './audio.js';
 
+const mac = process.platform === 'darwin';
+const readSystemClipboard = mac ? readMacClipboard : readWindowsClipboard;
+const showSystemImage = mac ? showMacImage : showWindowsImage;
 const clock = new Intl.DateTimeFormat('it-IT', {hour: '2-digit', minute: '2-digit'});
 const clockWithSeconds = new Intl.DateTimeFormat('it-IT', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
 const graphemes = new Intl.Segmenter('it', {granularity: 'grapheme'});
@@ -72,8 +76,8 @@ function MessageBubble({bubble, active, theme, outgoing, readOutbox}) {
     !message.outgoing && marker);
 }
 
-export function App({service, demo = false, readClipboard = readWindowsClipboard, playNotification = playWindowsNotification,
-  playError = playWindowsError, playMessage = playAudio, initialPreferences = defaults, storePreferences, openLink = openWebLink}) {
+export function App({service, demo = false, readClipboard = readSystemClipboard, playNotification = playNotificationSound,
+  playError = playErrorSound, playMessage = playAudio, initialPreferences = defaults, storePreferences, openLink = openWebLink}) {
   const {exit, suspendTerminal} = useApp();
   const {stdin} = useStdin();
   const {stdout} = useStdout();
@@ -441,24 +445,24 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
     });
   }
 
-  async function openWindowsPhoto(image) {
+  async function openNativePhoto(image) {
     const controller = new AbortController();
     imageViewer.current = controller;
     try {
-      if (await showWindowsImage(image, {signal: controller.signal}) && alive.current) exit();
+      if (await showSystemImage(image, {signal: controller.signal}) && alive.current) exit();
     } finally { imageViewer.current = null; }
   }
 
   async function openPhoto(photo, fullSize = false) {
     const image = await service.image(photo);
     if (!alive.current) return;
-    if (fullSize || preferences.viewer === 'window') { await openWindowsPhoto(image); return; }
+    if (fullSize || preferences.viewer === 'window') { await openNativePhoto(image); return; }
     let action = 'unsupported';
     if (preferences.viewer === 'auto' && process.env.WT_SESSION && !process.env.TMUX) {
       await suspendTerminal(async () => { action = await terminalImage(image, {stdin, stdout, originalKey: shortcuts.original, accent: theme.accent}); });
     }
     if (action === 'exit') exit();
-    if (action === 'window') await openWindowsPhoto(image);
+    if (action === 'window') await openNativePhoto(image);
     if (action === 'unsupported' && alive.current) { setImageFrame(''); setPixels(image); setMode('image'); }
   }
 
@@ -619,7 +623,7 @@ export function App({service, demo = false, readClipboard = readWindowsClipboard
     }
 
     if (mode === 'image' || mode === 'clipboard') {
-      if (matches('original') && preview) void perform('Apro l’originale…', () => openWindowsPhoto(preview));
+      if (matches('original') && preview) void perform('Apro l’originale…', () => openNativePhoto(preview));
       if (mode === 'clipboard' && key.return && chatId !== null) void perform('Invio screenshot…', async () => {
         await service.sendClipboardPhoto(chatId, clipboard.data);
         if (alive.current) {

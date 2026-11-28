@@ -11,10 +11,14 @@ import {welcomeLines} from './welcome.js';
 async function main() {
   const [option, ...extra] = process.argv.slice(2);
   if (option === '--help' || option === '-h') {
-    console.log('Termigram\n\n  termigram             Apri Telegram\n  termigram --demo      Prova senza account\n  termigram --doctor    Verifica TDLib\n  termigram --terminal  Apri il profilo con il font scelto\n  termigram --focus     Apri una finestra senza barra del titolo e schede');
+    console.log('Termigram\n\n  termigram             Apri Telegram\n  termigram --demo      Prova senza account\n  termigram --doctor    Verifica TDLib');
+    if (process.platform === 'win32') {
+      console.log('  termigram --terminal  Apri il profilo con il font scelto\n  termigram --focus     Apri una finestra senza barra del titolo e schede');
+    }
     return;
   }
   if ((option === '--terminal' || option === '--focus') && !extra.length) {
+    if (process.platform !== 'win32') throw new Error('Questa opzione richiede Windows Terminal. Avvia direttamente termigram nel tuo terminale.');
     const {profileDirectory} = await import('./profile.js');
     const {launchTerminal} = await import('./terminal-profile.js');
     const directory = profileDirectory();

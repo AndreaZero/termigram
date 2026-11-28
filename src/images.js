@@ -3,8 +3,9 @@ import {isAbsolute, resolve} from 'node:path';
 import sharp from 'sharp';
 
 export const maxPhotoBytes = 10_000_000;
+export const maxPhotoPixels = 24_000_000;
 const formats = new Set(['jpeg', 'png', 'webp']);
-const decode = input => sharp(input, {limitInputPixels: 24_000_000});
+const decode = input => sharp(input, {limitInputPixels: maxPhotoPixels});
 
 export async function imageBytes(path) {
   const file = await open(path, 'r');
@@ -72,6 +73,6 @@ export async function sixelPixels(input, width, height) {
     .flatten({background: '#171c26'}).toColourspace('srgb').ensureAlpha().raw().toBuffer({resolveWithObject: true});
 }
 
-export async function windowsPreviewPng(input) {
+export async function previewPng(input) {
   return (await decoderFor(input)).rotate().png().toBuffer();
 }

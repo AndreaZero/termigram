@@ -9,10 +9,12 @@ const choices = [
   {id: 'viewer', label: 'Visualizzatore', options: viewers},
   {id: 'sound', label: 'Suoni', toggle: true},
   {id: 'showSeconds', label: 'Mostra secondi', toggle: true},
-  {id: 'fontSize', label: 'Font Terminal', options: fontSizes, hint: 'Applica con termigram --terminal'},
   {id: 'showLegend', label: 'Legenda tasti', toggle: true},
   {id: 'outgoingColor', label: 'Colore inviati', options: Object.fromEntries(Object.entries(outgoingColors).map(([id, style]) => [id, style.label]))},
 ];
+if (process.platform === 'win32') choices.splice(5, 0, {
+  id: 'fontSize', label: 'Font Terminal', options: fontSizes, hint: 'Applica con termigram --terminal',
+});
 const shortcuts = Object.entries(shortcutLabels).map(([id, label]) => ({id, label, shortcut: true}));
 const entries = [...choices, ...shortcuts, {id: 'reset', label: 'Ripristina predefiniti'}, {id: 'save', label: 'Salva impostazioni'}];
 

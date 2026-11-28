@@ -1,5 +1,6 @@
 import {execFile} from 'node:child_process';
 import {join} from 'node:path';
+import {promisify} from 'node:util';
 
 const controls = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu;
 export const safeText = value => String(value ?? '').replace(controls, ' ');
@@ -63,6 +64,12 @@ export function linkedSegments(text, links, offset = 0) {
 export async function openWebLink(value) {
   const url = webAddress(value);
   if (!url) throw new Error('Indirizzo web non valido.');
+  if (process.platform === 'darwin') {
+    await promisify(execFile)('/usr/bin/open', [url.href], {timeout: 6000}).catch(() => {
+      throw new Error('Impossibile aprire il browser.');
+    });
+    return;
+  }
   if (process.platform !== 'win32') throw new Error('Usa Ctrl+clic nel terminale per aprire il link.');
   const executable = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   await new Promise((resolve, reject) => {

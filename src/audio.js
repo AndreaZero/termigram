@@ -30,7 +30,7 @@ export async function playAudio(path, {signal, onStart} = {}) {
   const missingPlayer = () => new Error('Per ascoltare l’audio, aggiungi ffplay (FFmpeg) al PATH.');
   if (!executable) throw missingPlayer();
 
-  const player = spawn(executable, ['-nodisp', '-autoexit', '-vn', '-loglevel', 'error',
+  const player = spawn(executable, ['-nodisp', '-autoexit', '-vn', '-nostats', '-loglevel', 'error',
     '-protocol_whitelist', 'file', '-format_whitelist', 'ogg,mp3,mov,matroska,webm,flac,wav,aac,aiff,amr', '-i', path],
   {signal, cwd: isAbsolute(executable) ? dirname(executable) : undefined, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe']});
   await new Promise((resolve, reject) => {

@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {join} from 'node:path';
-import {inspectImage, maxPhotoBytes, windowsPreviewPng} from './images.js';
+import {inspectImage, maxPhotoBytes, maxPhotoPixels, previewPng} from './images.js';
 
 const clipboardScript = `
 $ErrorActionPreference = 'Stop'
@@ -15,7 +15,7 @@ if ($png -isnot [byte[]]) {
   if ($null -ne $image) {
     $stream = New-Object IO.MemoryStream
     try {
-      if ([long]$image.Width * $image.Height -gt 24000000) { [Console]::Write('large'); return }
+      if ([long]$image.Width * $image.Height -gt ${maxPhotoPixels}) { [Console]::Write('large'); return }
       $image.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
       $png = $stream.ToArray()
     } finally {
@@ -109,7 +109,7 @@ export async function readWindowsClipboard() {
 }
 
 export async function showWindowsImage(input, {signal} = {}) {
-  const data = await windowsPreviewPng(input);
+  const data = await previewPng(input);
   signal?.throwIfAborted();
   const result = await windowsImageHelper(viewerScript, {data, signal, errorMessage: 'Non riesco ad aprire il visualizzatore di Windows.'});
   return result.trim() === 'exit';

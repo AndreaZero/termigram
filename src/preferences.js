@@ -4,7 +4,7 @@ import {join} from 'node:path';
 
 export const palettes = {mint: 'Menta', matrix: 'Matrix', violet: 'Viola', azure: 'Azzurro', amber: 'Ambra'};
 export const layouts = {auto: 'Adattivo', single: 'Colonna singola'};
-export const viewers = {auto: 'Automatico', window: 'Finestra Windows', ansi: 'Blocchi ANSI'};
+export const viewers = {auto: 'Automatico', window: process.platform === 'darwin' ? 'Anteprima rapida' : 'Finestra Windows', ansi: 'Blocchi ANSI'};
 export const fontSizes = {9: '9 pt', 10: '10 pt', 11: '11 pt', 12: '12 pt', 14: '14 pt', 16: '16 pt', 18: '18 pt', 20: '20 pt', 24: '24 pt'};
 export const outgoingColors = {
   theme: {label: 'Dal tema'},
