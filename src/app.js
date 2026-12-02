@@ -38,6 +38,7 @@ function appendDraft(draft, input) {
 
 const chatBatch = 40;
 const emptyChats = [];
+const stickerCacheLimit = 80;
 
 function panel(theme, title, selected, width, height, children, detail, typing) {
   return h(Box, {flexDirection: 'column', width, height, borderStyle: 'round', borderColor: selected ? theme.accent : theme.border, paddingX: 1},
@@ -70,6 +71,7 @@ function MessageBubble({bubble, active, theme, outgoing, readOutbox}) {
         h(Text, {color: current ? theme.accent : theme.muted}, row.time,
           check && h(Text, {color: checkColor}, ` ${check}`)));
       if (row.author) return h(Text, {key, color: theme.secondary, bold: true, wrap: 'truncate-end'}, row.author);
+      if (row.image) return h(Text, {key, wrap: 'truncate-end'}, row.image);
       return h(Text, {key, color, wrap: 'truncate-end'},
         row.text ? renderLinked(row.text, message.links, message.outgoing ? outgoing.color : theme.accent, row.offset) : ' ');
     })),
@@ -102,8 +104,9 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const [emojiIndex, setEmojiIndex] = useState(null);
   const [file, setFile] = useState('');
   const [clipboard, setClipboard] = useState(null);
-  const [pixels, setPixels] = useState(null);
+  const [imagePreview, setImagePreview] = useState(null);
   const [imageFrame, setImageFrame] = useState('');
+  const [stickerFrames, setStickerFrames] = useState(() => new Map());
   const [detailOffset, setDetailOffset] = useState(0);
   const [notice, setNotice] = useState(service.notificationsReady === false ? 'Notifiche Telegram non disponibili.' : '');
   const [activity, setActivity] = useState(null);
@@ -123,6 +126,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const playback = useRef(null);
   const lastDraft = useRef(draft);
   const imageViewer = useRef(null);
+  const loadingSticker = useRef(false);
   const nextSoundAt = useRef(0);
   const selectedByFolder = useRef(new Map());
 
@@ -158,15 +162,15 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const editing = ['compose', 'attach', 'confirm', 'clipboard'].includes(mode);
   const footer = preferences.showLegend === false ? []
     : footerRows({mode: emojiOpen ? 'emoji' : mode, more: activeList?.more, cols, rows, preferences,
-      hasLinks: messageLinks.length > 0, demo, audioAction});
+      hasLinks: messageLinks.length > 0, demo, audioAction, stickerPreview: Boolean(imagePreview?.label)});
   const panelHeight = Math.max(4, rows - 4 - Number(editing) - footer.length);
   const page = panelHeight - 3;
   const bodyWidth = Math.max(1, messageWidth - 4);
   const emojiColumnCount = emojiColumns(bodyWidth);
   const showAuthors = showChatAuthors(displayedChat?.type);
   const messageClock = preferences.showSeconds ? clockWithSeconds : clock;
-  const bubbles = useMemo(() => layoutConversation(chatMessages, bodyWidth, {showAuthors, clock: messageClock}),
-    [chatMessages, bodyWidth, showAuthors, messageClock]);
+  const bubbles = useMemo(() => layoutConversation(chatMessages, bodyWidth, {showAuthors, clock: messageClock, stickerFrames}),
+    [chatMessages, bodyWidth, showAuthors, messageClock, stickerFrames]);
   const {visible, leading} = conversationViewport(bubbles, messagePosition, page);
   const activeChatId = mode === 'chats' ? null : chatId;
   const contactStatus = activeChatId !== null && mode !== 'links' ? service.presence?.(activeChatId) : undefined;
@@ -330,7 +334,32 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     if (messagePosition && hasHistory && message?.id !== messagePosition.id) setMessagePosition(null);
   }, [hasHistory, message, messagePosition]);
 
-  const preview = mode === 'clipboard' ? clipboard?.data : mode === 'image' ? pixels : null;
+  const inlineSticker = mode === 'messages' && cols >= 24 && rows >= 10 && !settingsOpen && !emojiOpen && !busy
+    && connection === 'connectionStateReady' && visible.findLast(({message}) => {
+      const file = message.sticker?.preview;
+      return file && !stickerFrames.has(file.id);
+    })?.message.sticker.preview;
+  useEffect(() => {
+    if (!inlineSticker || loadingSticker.current) return;
+    loadingSticker.current = true;
+    // Load one visible sticker at a time and keep only the small rendered frames.
+    void (async () => {
+      let frame = null;
+      try {
+        const data = await service.image(inlineSticker);
+        frame = (await previewImage(data, 12, 6)).split('\n');
+      } catch { /* The label is still available and Enter can retry. */ }
+      loadingSticker.current = false;
+      if (!alive.current) return;
+      setStickerFrames(previous => {
+        const next = new Map(previous).set(inlineSticker.id, frame);
+        if (next.size > stickerCacheLimit) next.delete(next.keys().next().value);
+        return next;
+      });
+    })();
+  }, [inlineSticker, service, stickerFrames]);
+
+  const preview = mode === 'clipboard' ? clipboard?.data : mode === 'image' ? imagePreview?.data : null;
   useEffect(() => {
     if (!preview) return;
     let current = true;
@@ -341,7 +370,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       setNotice(line(error.message));
       setMode(clipboard?.returnTo ?? 'messages');
       setClipboard(null);
-      setPixels(null);
+      setImagePreview(null);
     });
     return () => { current = false; };
   }, [preview, clipboard, messageWidth, page]);
@@ -390,6 +419,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   function refresh() {
     setNotice('');
     setHistoryErrorChat(null);
+    setStickerFrames(previous => new Map([...previous].filter(([, frame]) => frame)));
     setListRevision(value => value + 1);
     refreshHistory(chatId);
   }
@@ -453,17 +483,31 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     } finally { imageViewer.current = null; }
   }
 
-  async function openPhoto(photo, fullSize = false) {
-    const image = await service.image(photo);
+  async function openImage(image, fullSize, label) {
     if (!alive.current) return;
     if (fullSize || preferences.viewer === 'window') { await openNativePhoto(image); return; }
     let action = 'unsupported';
     if (preferences.viewer === 'auto' && process.env.WT_SESSION && !process.env.TMUX) {
-      await suspendTerminal(async () => { action = await terminalImage(image, {stdin, stdout, originalKey: shortcuts.original, accent: theme.accent}); });
+      await suspendTerminal(async () => {
+        action = await terminalImage(image, {stdin, stdout, originalKey: shortcuts.original, accent: theme.accent, stickerLabel: label});
+      });
     }
     if (action === 'exit') exit();
     if (action === 'window') await openNativePhoto(image);
-    if (action === 'unsupported' && alive.current) { setImageFrame(''); setPixels(image); setMode('image'); }
+    if (action === 'unsupported' && alive.current) {
+      setImageFrame('');
+      setImagePreview({data: image, label});
+      setMode('image');
+    }
+  }
+
+  async function openSticker({original, preview, label}, fullSize) {
+    if (!preview) throw new Error('Anteprima dello sticker non disponibile.');
+    const image = await service.image(original ?? preview).catch(error => {
+      if (!original || original === preview) throw error;
+      return service.image(preview);
+    });
+    await openImage(image, fullSize, label);
   }
 
   function toggleAudio() {
@@ -539,7 +583,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       else if (mode === 'confirm') setMode('attach');
       else if (mode === 'clipboard') { setMode(clipboard.returnTo); setClipboard(null); setImageFrame(''); }
       else if (mode === 'links') { setMode(linkView.returnTo); setLinkView(null); }
-      else { setMode('messages'); setImageFrame(''); setPixels(null); }
+      else { setMode('messages'); setImageFrame(''); setImagePreview(null); }
       return;
     }
     if (input.toLowerCase() === 'v' && (key.ctrl || key.meta)) { paste(''); return; }
@@ -612,7 +656,9 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
         scrollMessages(key.upArrow || key.pageUp ? -1 : 1, key.pageUp || key.pageDown);
       }
       if ((key.return || matches('original')) && message?.photo) {
-        void perform('Scarico immagine…', () => openPhoto(message.photo, matches('original')));
+        void perform('Scarico immagine…', async () => openImage(await service.image(message.photo), matches('original')));
+      } else if ((key.return || matches('original')) && message?.sticker) {
+        void perform('Scarico sticker…', () => openSticker(message.sticker, matches('original')));
       } else if (key.return && message?.audio?.file) {
         toggleAudio();
       } else if (key.return && message?.text) {
@@ -623,7 +669,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     }
 
     if (mode === 'image' || mode === 'clipboard') {
-      if (matches('original') && preview) void perform('Apro l’originale…', () => openNativePhoto(preview));
+      if (matches('original') && preview) void perform(imagePreview?.label ? 'Apro lo sticker…' : 'Apro l’originale…', () => openNativePhoto(preview));
       if (mode === 'clipboard' && key.return && chatId !== null) void perform('Invio screenshot…', async () => {
         await service.sendClipboardPhoto(chatId, clipboard.data);
         if (alive.current) {
@@ -721,7 +767,8 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     || (listLoading && activeList ? 'Aggiorno le chat…' : '');
   const activityChat = line(activity?.title);
   const activityAuthor = line(activity?.author);
-  const panelTitle = emojiOpen ? (footer.length ? 'Emoji' : 'Emoji · ↵ Aggiungi') : mode === 'links' ? `Link / ${title}` : title;
+  const panelTitle = emojiOpen ? (footer.length ? 'Emoji' : 'Emoji · ↵ Aggiungi')
+    : mode === 'links' ? `Link / ${title}` : imagePreview?.label ? `${imagePreview.label} / ${title}` : title;
   const status = progress ? h(Spinner, {label: progress})
     : notice ? h(Text, {color: theme.error, wrap: 'truncate-end'}, `! ${notice}`)
       : audioStatus?.chatId === chatId ? h(Text, {color: theme.accent, wrap: 'truncate-end'}, `▸ ${audioStatus.label}`)

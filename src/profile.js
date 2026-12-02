@@ -1,8 +1,9 @@
 import {execFile} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
+import {createHash, randomBytes} from 'node:crypto';
 import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:net';
 import {homedir} from 'node:os';
-import {isAbsolute, join} from 'node:path';
+import {isAbsolute, join, resolve} from 'node:path';
 import {createInterface} from 'node:readline/promises';
 import {Writable} from 'node:stream';
 import {readMacProfile, writeMacProfile} from './macos-profile.js';
@@ -47,6 +48,20 @@ export function profileDirectory() {
     throw new Error('Profilo locale non disponibile. Termigram supporta macOS e Windows.');
   }
   return join(base, 'Termigram');
+}
+
+export function reserveWindowsProfile(directory) {
+  const profile = createHash('sha256').update(resolve(directory).toLowerCase()).digest('hex');
+  const pipe = `\\\\.\\pipe\\termigram-${profile}`;
+  const server = createServer(socket => socket.destroy());
+  return new Promise((acquired, reject) => {
+    server.once('error', error => reject(error.code === 'EADDRINUSE'
+      ? new Error('Termigram è già aperto con questo profilo. Torna al suo pannello o alla sua finestra.') : error));
+    server.listen(pipe, () => {
+      server.unref();
+      acquired(() => new Promise(closed => server.close(closed)));
+    });
+  });
 }
 
 async function readWindowsProfile(path) {

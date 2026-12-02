@@ -34,7 +34,7 @@ termigram.cmd --doctor
 termigram.cmd --demo
 ```
 
-`--doctor` verifica che si carichi la libreria nativa TDLib. La demo funziona offline e senza account. Apri **Messaggi salvati** per vedere una foto o **Studio** per ascoltare un audio di prova. In **Studio**, premi `N` maiuscola per simulare un contatto che scrive e manda un messaggio.
+`--doctor` verifica che si carichi la libreria nativa TDLib. La demo funziona offline e senza account. Apri **Messaggi salvati** per vedere una foto e uno sticker o **Studio** per ascoltare un audio di prova. In **Studio**, premi `N` maiuscola per simulare un contatto che scrive e manda un messaggio.
 
 Esegui `npm.cmd link --ignore-scripts` una volta nella repo. Poi usa `termigram.cmd` in PowerShell o `termigram` nel Prompt dei comandi, da qualsiasi cartella. Dalla repo puoi anche usare `npm.cmd start`.
 
@@ -71,7 +71,7 @@ TDLib usa la chiave per cifrare il database locale. Foto e audio scaricati per l
 | Tasto | Azione |
 | --- | --- |
 | `←` `→` o `Tab` | Cambia cartella dalla lista delle chat. |
-| `↑` `↓` e `Invio` | Seleziona una chat o un messaggio. Su un messaggio, `Invio` apre il testo, la foto o l’audio. |
+| `↑` `↓` e `Invio` | Seleziona una chat o un messaggio. Su un messaggio, `Invio` apre il testo, la foto, lo sticker o l’audio. |
 | `PgSu` / `PgGiù` | Scorri di una pagina. Risali in chat per caricare i messaggi precedenti. Premi `+` nella lista per caricare altre chat, se disponibili. |
 | `i` poi `Invio` | Scrivi e invia un messaggio di testo. |
 | `Ctrl+E` | Apri il selettore emoji nella chat o nella bozza. Scegli con le frecce, aggiungi con `Invio` e chiudi con `Esc`. |
@@ -84,6 +84,7 @@ TDLib usa la chiave per cifrare il database locale. Foto e audio scaricati per l
 
 - **Chat e letture.** Cartelle, chat fissate e archivio seguono l’ordine di Telegram. Quando la chat è in primo piano, Termigram segnala la lettura fino all’ultimo messaggio visibile. I messaggi in uscita mostrano `…` in coda, `!` in caso di errore, `✓` dopo l’invio e `✓✓` quando Telegram li segnala come letti. Nell’intestazione vedi lo stato del contatto e l’indicatore «Sta scrivendo…» quando disponibili. Anche Telegram riceve il segnale quando scrivi.
 - **Foto.** Premi `Invio` su una foto per l’anteprima nel terminale. Su macOS l’anteprima interna usa blocchi ANSI. Puoi scegliere **Anteprima rapida** nelle impostazioni per aprire direttamente la finestra di sistema. Su Windows Terminal, Termigram usa Sixel se disponibile. Puoi allegare JPEG, PNG e WebP fino a 10 MB. Gli screenshot dagli appunti vengono inviati come file PNG. Le foto con spoiler o autodistruzione restano chiuse.
+- **Sticker.** Termigram mostra una miniatura nella chat. Premi `Invio` per ingrandirla. Gli sticker animati e video appaiono come immagini fisse quando Telegram fornisce una miniatura. Se l’immagine non è disponibile, restano l’etichetta e l’eventuale emoji associata.
 - **Audio.** Seleziona **Vocale** o **Audio** e premi `Invio` per ascoltare. Premi ancora `Invio` sullo stesso messaggio per fermare la riproduzione. Se l’audio non parte, verifica `ffplay -version` nello stesso terminale.
 - **Notifiche.** Un nuovo messaggio in un’altra chat può comparire nella barra di stato. Lascia Termigram aperto per ricevere le notifiche anche in secondo piano. Il suono segue le impostazioni di Telegram e l’interruttore di Termigram.
 - **Impostazioni.** Premi `s` per cambiare palette, layout, visualizzatore, suoni e scorciatoie configurabili. Salva con `Ctrl+S` o **Salva impostazioni**. Su macOS regola il font dalle impostazioni del terminale. La palette **Matrix** usa un tema verde scuro.

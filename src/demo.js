@@ -5,6 +5,22 @@ import {localPhoto} from './images.js';
 import {extractLinks} from './links.js';
 import {historyLimit} from './message-history.js';
 
+function demoStickerImage() {
+  const size = 128;
+  const pixels = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const radius = Math.hypot(x - 64, y - 64);
+      if (radius > 57) continue;
+      const eye = Math.hypot(x - 45, y - 50) < 6 || Math.hypot(x - 83, y - 50) < 6;
+      const smile = y > 70 && Math.hypot(x - 64, y - 69) < 23;
+      const color = radius > 51 ? [255, 255, 255] : eye || smile ? [29, 28, 54] : [255, 199, 64];
+      pixels.set([...color, 255], (y * size + x) * 4);
+    }
+  }
+  return sharp(pixels, {raw: {width: size, height: size, channels: 4}}).webp().toBuffer();
+}
+
 export function createDemo() {
   const now = Math.floor(Date.now() / 1000);
   const chats = [
@@ -25,8 +41,11 @@ export function createDemo() {
   const linkExample = 'Qui trovi la guida di Telegram e https://core.telegram.org/tdlib/';
   const linkEntities = [{offset: linkExample.indexOf('la guida'), length: 'la guida di Telegram'.length,
     type: {_: 'textEntityTypeTextUrl', url: 'https://telegram.org/faq'}}];
+  const stickerSample = {id: 1, sample: 'sticker'};
   const history = new Map([
     [1, [
+      {id: 6, author: 'Tu', outgoing: true, date: now, text: '', type: 'messageSticker',
+        sticker: {emoji: '🙂', label: 'Sticker', preview: stickerSample, original: stickerSample}},
       {id: 3, author: 'Tu', outgoing: true, date: now, text: 'Prova ad aprire questa foto con Invio.', photo: {}, type: 'messagePhoto'},
       {id: 2, author: 'Tu', outgoing: true, date: now - 60, text: linkExample, links: extractLinks(linkExample, linkEntities), type: 'messageText'},
       {id: 1, author: 'Tu', outgoing: true, date: now - 120, text: 'Uno spazio per tenere foto e promemoria.', type: 'messageText'},
@@ -48,7 +67,7 @@ export function createDemo() {
   ]);
   const listeners = new Set();
   const inbox = new Map();
-  let lastId = 5;
+  let lastId = 6;
   let incomingTimer;
   let studioTyping = false;
   function add(chatId, message) {
@@ -114,9 +133,10 @@ export function createDemo() {
       add(chatId, {text: '', photo: {data}, type: 'messageDocument'});
     },
     async audio(_chatId, message, play) { await play(message.audio.file.path); },
-    async image({path, data}) {
+    async image({path, data, sample}) {
       if (data) return data;
       if (path) return path;
+      if (sample === 'sticker') return demoStickerImage();
       const width = 192;
       const height = 96;
       const pixels = Buffer.alloc(width * height * 3);

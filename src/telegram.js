@@ -13,6 +13,7 @@ import {fetchChatHistory} from './message-history.js';
 import {showChatAuthors} from './chat-display.js';
 import {createChatTyping} from './chat-typing.js';
 import {audioContent} from './audio.js';
+import {stickerContent} from './stickers.js';
 
 // TDLib requests and updates can contain credentials and private messages.
 if (process.env.DEBUG) debug.enable(`${process.env.DEBUG},-tdl,-tdl:*`);
@@ -40,7 +41,7 @@ function messageContent(content, selfDestruct) {
   const text = formatted?.text ?? (content._ === 'messageAnimatedEmoji' ? content.emoji ?? '' : '');
   const audio = audioContent(content, selfDestruct);
   return {text, links: extractLinks(text, formatted?.entities), photo: audio ? undefined : photoOf(content, selfDestruct),
-    audio, type: content._};
+    audio, sticker: stickerContent(content, selfDestruct), type: content._};
 }
 
 function normalizeMessage(message) {
@@ -72,6 +73,7 @@ export async function openTelegram(profile) {
   const listeners = new Set();
   const statuses = new Map();
   const names = new Map();
+  const imageDownloads = new Map();
   let openChatId = null;
   let selfId;
   let connection = 'connectionStateConnecting';
@@ -122,11 +124,12 @@ export async function openTelegram(profile) {
       publish({type: 'messages', chatId: update.chat_id, removedIds: update.message_ids});
     }
   });
-  let loadingError;
-  client.on('error', error => { loadingError = error; });
+  let rejectStartup;
+  const startupError = new Promise((_, reject) => { rejectStartup = reject; });
+  client.on('error', error => rejectStartup?.(error));
   try {
-    process.stdout.write('Accesso Telegram. Se richiesto, inserisci il codice ricevuto e la password 2FA.\n');
-    await client.login({
+    process.stdout.write('Apro la sessione Telegram…\n');
+    await Promise.race([startupError, client.login({
       getPhoneNumber: retry => ask(retry ? 'Numero non valido, riprova: ' : 'Numero con prefisso internazionale: '),
       getAuthCode: retry => ask(retry ? 'Codice non valido, riprova: ' : 'Codice Telegram: ', true),
       getPassword: (_hint, retry) => ask(retry ? 'Password errata, riprova: ' : 'Password 2FA: ', true),
@@ -134,10 +137,12 @@ export async function openTelegram(profile) {
       getEmailCode: () => ask('Codice email: ', true),
       confirmOnAnotherDevice: () => process.stdout.write('Controlla la richiesta di accesso nell’app Telegram.\n'),
       getName: () => { throw new Error('Accedi con un numero già registrato su Telegram.'); },
-    });
+    })]);
   } catch (error) {
     await client.close().catch(() => {});
-    throw loadingError ?? error;
+    throw error;
+  } finally {
+    rejectStartup = undefined;
   }
 
   async function senderName(sender) {
@@ -239,7 +244,13 @@ export async function openTelegram(profile) {
     sendClipboardPhoto: clipboard.send,
     async image(file) {
       if ((file.size || file.expected_size) > maxPhotoBytes) throw new Error('Anteprima disponibile fino a 10 MB.');
-      return withDownloadedFile(file, imageBytes, {maxBytes: maxPhotoBytes});
+      // The inline sticker preview and the viewer can request the same TDLib file.
+      if (!imageDownloads.has(file.id)) {
+        const download = withDownloadedFile(file, imageBytes, {maxBytes: maxPhotoBytes})
+          .finally(() => imageDownloads.delete(file.id));
+        imageDownloads.set(file.id, download);
+      }
+      return imageDownloads.get(file.id);
     },
     async audio(chatId, message, play, signal) {
       await withDownloadedFile(message.audio.file, play, {signal});

@@ -43,20 +43,23 @@ async function main() {
   let service;
   let preferences;
   let storePreferences;
-  if (demo) service = createDemo();
-  else {
-    const {loadProfile} = await import('./profile.js');
-    const {openTelegram} = await import('./telegram.js');
-    const profile = await loadProfile();
-    preferences = await readPreferences(profile.directory);
-    storePreferences = value => writePreferences(profile.directory, value);
-    service = await openTelegram(profile);
-  }
+  let releaseProfile;
   try {
+    if (demo) service = createDemo();
+    else {
+      const {loadProfile, profileDirectory, reserveWindowsProfile} = await import('./profile.js');
+      if (process.platform === 'win32') releaseProfile = await reserveWindowsProfile(profileDirectory());
+      const {openTelegram} = await import('./telegram.js');
+      const profile = await loadProfile();
+      preferences = await readPreferences(profile.directory);
+      storePreferences = value => writePreferences(profile.directory, value);
+      service = await openTelegram(profile);
+    }
     await render(createElement(App, {service, demo, initialPreferences: preferences, storePreferences}),
       {patchConsole: false, alternateScreen: true}).waitUntilExit();
   } finally {
-    await service.close();
+    try { await service?.close(); }
+    finally { await releaseProfile?.(); }
   }
 }
 

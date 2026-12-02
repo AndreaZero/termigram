@@ -53,10 +53,14 @@ function messageLabel(message) {
   if (message.photo) return '[Foto]';
   if (message.type === 'messagePhoto') return '[Foto protetta o non disponibile]';
   if (message.audio) return `${message.audio.file ? '▶ ' : ''}${message.audio.label}`;
+  if (message.type === 'messageSticker') {
+    const emoji = safeText(message.sticker?.emoji).trim();
+    return `[${message.sticker?.label ?? 'Sticker'}]${emoji ? ` ${emoji}` : ''}`;
+  }
   return message.text ? '' : '[Allegato]';
 }
 
-export function layoutConversation(messages, width, {showAuthors, clock}) {
+export function layoutConversation(messages, width, {showAuthors, clock, stickerFrames}) {
   // Leave room beside each bubble, even in a narrow conversation pane.
   const bodyWidth = Math.max(1, Math.min(width - 4, Math.floor(width * 0.82) - 2));
   const bubbles = [];
@@ -68,14 +72,17 @@ export function layoutConversation(messages, width, {showAuthors, clock}) {
     const label = messageLabel(message);
     const prefix = label && message.text ? `${label} ` : label;
     const body = wrapMessageText(prefix + (message.text ?? ''), bodyWidth);
+    const sticker = stickerFrames?.get(message.sticker?.preview?.id) ?? [];
     const rows = [
       ...(author ? [{author}] : []),
       ...body.map(row => ({text: row.text, offset: row.offset - prefix.length})),
+      ...sticker.map(image => ({image})),
       {time},
     ];
     // The outgoing footer reserves enough space for the second check mark.
     let contentWidth = Math.max(stringWidth(author), stringWidth(time) + (message.outgoing ? 3 : 0));
     for (const row of body) contentWidth = Math.max(contentWidth, stringWidth(safeText(row.text)));
+    for (const image of sticker) contentWidth = Math.max(contentWidth, stringWidth(image));
     const bubbleWidth = Math.min(bodyWidth, contentWidth) + 2;
     const end = start + rows.length;
     bubbles.push({message, start, end, rows, width: bubbleWidth});

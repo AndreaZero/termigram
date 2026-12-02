@@ -67,13 +67,14 @@ const shortcuts = {
   links: [['↑↓', 'Seleziona'], ['↵', 'Apri nel browser'], ['⌫', 'Indietro']],
 };
 
-export function footerRows({mode, more, cols, rows, preferences, hasLinks, demo, audioAction}) {
+export function footerRows({mode, more, cols, rows, preferences, hasLinks, demo, audioAction, stickerPreview}) {
   if (rows <= 11 && cols < 40 && mode === 'chats') return [[
     {action: 'tabs', key: 'Tab', label: 'Cartelle'}, {action: 'open', key: '↵', label: ''}, {action: 'exit', key: 'Esc', label: ''},
   ]];
   const keys = mode === 'emoji' && cols < 38 ? [['↑↓←→', ''], ['↵', 'OK'], ['Esc', '']] : [...shortcuts[mode]];
   if (mode !== 'chats' && mode !== 'emoji') keys.push(['Esc', 'Esci']);
   if (mode === 'messages' && audioAction) keys[0] = ['↵', audioAction];
+  if (mode === 'image' && stickerPreview) keys[0] = ['original', 'Finestra'];
   if (mode === 'chats' && more) keys.splice(4, 0, ['+', 'Altre']);
   if (mode === 'messages' && hasLinks) keys.splice(1, 0, ['links', 'Link']);
   if (mode === 'detail' && hasLinks) {

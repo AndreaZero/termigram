@@ -47,6 +47,23 @@ test('manda a capo le parole e conserva paragrafi, emoji e link delle didascalie
   }
 });
 
+test('mostra etichetta, miniatura dello sticker e orario nella stessa bolla', () => {
+  const clock = new Intl.DateTimeFormat('it-IT', {hour: '2-digit', minute: '2-digit'});
+  const messages = [
+    {id: 2, date: 2, type: 'messageSticker', sticker: {label: 'Sticker', emoji: '🙂', preview: {id: 42}}},
+    {id: 1, date: 1, type: 'messageSticker', sticker: {label: 'Sticker video', emoji: '🎞️'}},
+  ];
+  const row = `\x1b[38;2;255;199;64m${'▀'.repeat(12)}\x1b[0m`;
+  const [unavailable, sticker] = layoutConversation(messages, 30, {clock, stickerFrames: new Map([[42, [row]]])});
+
+  assert.equal(unavailable.rows[0].text, '[Sticker video] 🎞️');
+  assert.equal(unavailable.rows.length, 2);
+  assert.equal(sticker.rows[0].text, '[Sticker] 🙂');
+  assert.equal(sticker.rows[1].image, row);
+  assert.ok(sticker.rows[2].time);
+  assert.equal(sticker.width, 14);
+});
+
 test('fa scorrere una bolla più alta della finestra e raggiunge i messaggi precedenti', () => {
   const lines = Array.from({length: 17}, (_, index) => `Riga ${index + 1}`);
   const clock = new Intl.DateTimeFormat('it-IT', {hour: '2-digit', minute: '2-digit', second: '2-digit'});

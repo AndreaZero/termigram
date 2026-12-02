@@ -34,7 +34,7 @@ termigram.cmd --doctor
 termigram.cmd --demo
 ```
 
-`--doctor` checks that the native TDLib library loads. The demo works offline without a Telegram account. Open **Messaggi salvati** for a test photo or **Studio** for an audio sample. In **Studio**, press uppercase `N` to simulate a contact typing and sending a message.
+`--doctor` checks that the native TDLib library loads. The demo works offline without a Telegram account. Open **Messaggi salvati** for a test photo and sticker or **Studio** for an audio sample. In **Studio**, press uppercase `N` to simulate a contact typing and sending a message.
 
 Run `npm.cmd link --ignore-scripts` once in the checkout. Then use `termigram.cmd` in PowerShell or `termigram` in Command Prompt, from any folder. You can also run `npm.cmd start` from the checkout.
 
@@ -71,7 +71,7 @@ TDLib uses that key to encrypt the local database. Photos and audio downloaded f
 | Shortcut | Action |
 | --- | --- |
 | `←` `→` or `Tab` | Switch folders from the chat list. |
-| `↑` `↓` and `Enter` | Select a chat or message. On a message, `Enter` opens its text, photo or audio. |
+| `↑` `↓` and `Enter` | Select a chat or message. On a message, `Enter` opens its text, photo, sticker or audio. |
 | `Page Up` / `Page Down` | Scroll one page. Scroll up in a conversation to load older history. Press `+` in the chat list to load more when available. |
 | `i` then `Enter` | Compose and send a text message. |
 | `Ctrl+E` | Open the emoji picker in a chat or draft. Choose with the arrows, add with `Enter`, and close with `Esc`. |
@@ -84,6 +84,7 @@ TDLib uses that key to encrypt the local database. Photos and audio downloaded f
 
 - **Chats and read state.** Folders, pinned chats and archive order come from Telegram. When the chat is in focus, Termigram reports reads up to the last visible message. Outgoing messages show `…` while queued, `!` on failure, `✓` when sent and `✓✓` when Telegram reports them as read. The header shows available presence and typing status. Telegram also receives your typing activity from the composer.
 - **Photos.** Open a photo with `Enter` to preview it in the terminal. On macOS, the terminal preview uses ANSI blocks. Choose **Anteprima rapida** in settings to open Quick Look directly. On Windows Terminal, Termigram uses Sixel when available. You can attach JPEG, PNG and WebP up to 10 MB. Clipboard screenshots are sent as PNG files. Spoiler and self-destructing photos stay closed.
+- **Stickers.** Termigram shows a small image in the chat and opens a larger preview with `Enter`. Animated and video stickers use a still thumbnail when Telegram supplies one. If the image is unavailable, the message shows the sticker label and any associated emoji.
 - **Audio.** Select a voice note (**Vocale**) or audio file (**Audio**) and press `Enter` to play it. Press `Enter` again on the same message to stop. If playback is unavailable, check `ffplay -version` in the same terminal.
 - **Notifications.** A new message in another chat can show a notice in the status bar. Leave Termigram open for notifications in the background. Sound follows Telegram’s notification settings and Termigram’s sound toggle.
 - **Settings.** Press `s` to change the color palette, layout, image viewer, sounds, and configurable shortcuts. Save with `Ctrl+S` or **Salva impostazioni**. On macOS, set the font in your terminal settings. The **Matrix** palette uses a dark green theme.
