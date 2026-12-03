@@ -43,8 +43,8 @@ export function SettingsView({preferences, rows, cols, save, close}) {
   }
 
   useInput((input, key) => {
-    if (saving.current || key.escape) return;
-    if (key.backspace) {
+    if (saving.current) return;
+    if (key.backspace || key.escape) {
       if (binding) { setBinding(false); setNotice(''); }
       else close();
       return;
@@ -93,6 +93,6 @@ export function SettingsView({preferences, rows, cols, save, close}) {
       })),
     h(Box, {paddingX: 1}, h(Text, {color: notice ? theme.warning : theme.muted, wrap: 'truncate-end'},
       notice || (binding ? 'Una lettera minuscola' : '↑↓ Seleziona   ←→ Cambia   ↵ Modifica   Ctrl+S Salva'))),
-    h(Box, {paddingX: 1}, h(Text, {color: theme.muted, wrap: 'truncate-end'}, '⌫ Indietro   Esc Esci')),
+    h(Box, {paddingX: 1}, h(Text, {color: theme.muted, wrap: 'truncate-end'}, '⌫ / Esc Indietro')),
     entry.hint && h(Box, {paddingX: 1}, h(Text, {color: theme.secondary, wrap: 'truncate-end'}, entry.hint)));
 }

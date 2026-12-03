@@ -10,14 +10,17 @@ import {hyperlink, linkedSegments, openWebLink, safeText as line} from './links.
 import {defaults} from './preferences.js';
 import {SettingsView} from './settings-view.js';
 import {ThemeContext, outgoingStyle, themeFor} from './theme.js';
-import {Footer, FolderBar, Header, Spinner, StatusBar, footerRows} from './shell.js';
+import {Footer, FolderBar, Spinner, StatusBar, footerRows} from './shell.js';
 import {lastVisibleMessage, observeTerminalFocus, receipt} from './chat-reading.js';
 import {createMessageHistory} from './message-history.js';
 import {Welcome} from './welcome.js';
-import {conversationViewport, layoutConversation, presenceLabel, scrollConversation, showChatAuthors, wrapMessageText} from './chat-display.js';
+import {bubbleContentWidth, conversationViewport, layoutConversation, presenceLabel, scrollConversation, showChatAuthors, wrapMessageText} from './chat-display.js';
 import {createDraftTyping, typingLabel} from './chat-typing.js';
 import {EmojiPicker, emojiColumns, emojis} from './emoji-picker.js';
 import {playAudio} from './audio.js';
+import {chatName} from './chat-lists.js';
+import {loadThumbnail, thumbnailRequest, thumbnailSource} from './message-media.js';
+import {CommandBar, CommandHelp, completeCommand, editCommand, legendRows, parseCommand} from './command-console.js';
 
 const mac = process.platform === 'darwin';
 const readSystemClipboard = mac ? readMacClipboard : readWindowsClipboard;
@@ -38,14 +41,16 @@ function appendDraft(draft, input) {
 
 const chatBatch = 40;
 const emptyChats = [];
-const stickerCacheLimit = 80;
+const thumbnailCacheLimit = 100;
+const inboxId = 'inbox';
 
-function panel(theme, title, selected, width, height, children, detail, typing) {
+function panel(theme, title, selected, width, height, children, {detail, typing, badge, accent = theme.accent} = {}) {
   return h(Box, {flexDirection: 'column', width, height, borderStyle: 'round', borderColor: selected ? theme.accent : theme.border, paddingX: 1},
-    h(Box, null,
-      h(Box, {flexShrink: 1}, h(Text, {bold: true, color: selected ? theme.accent : theme.muted, wrap: 'truncate-end'}, title)),
-      detail && h(Box, {flexShrink: 0, marginLeft: 1, maxWidth: typing ? '80%' : '58%'},
-        h(Text, {color: typing || detail === 'Online' ? theme.accent : theme.muted, wrap: 'truncate-end'}, `· ${detail}`))),
+    h(Box, {justifyContent: badge ? 'space-between' : undefined, height: 1, flexShrink: 0},
+      h(Box, {flexShrink: 1}, h(Text, {bold: true, color: selected ? theme.accent : accent, wrap: 'truncate-end'}, title)),
+      detail && h(Box, {flexShrink: 0, marginLeft: 1, maxWidth: typing ? '76%' : '58%'}, typing ? h(Spinner, {label: detail})
+        : h(Text, {color: detail === 'Online' ? theme.accent : theme.muted, wrap: 'truncate-end'}, `· ${detail}`)),
+      badge && h(Text, {color: theme.muted, wrap: 'truncate-end'}, badge)),
     children);
 }
 
@@ -72,10 +77,17 @@ function MessageBubble({bubble, active, theme, outgoing, readOutbox}) {
           check && h(Text, {color: checkColor}, ` ${check}`)));
       if (row.author) return h(Text, {key, color: theme.secondary, bold: true, wrap: 'truncate-end'}, row.author);
       if (row.image) return h(Text, {key, wrap: 'truncate-end'}, row.image);
+      if (row.meta) return h(Text, {key, color: theme.secondary, wrap: 'truncate-end'}, row.meta);
       return h(Text, {key, color, wrap: 'truncate-end'},
         row.text ? renderLinked(row.text, message.links, message.outgoing ? outgoing.color : theme.accent, row.offset) : ' ');
     })),
     !message.outgoing && marker);
+}
+
+function showConversation({visible, leading}, {active, theme, outgoing, readOutbox, empty}) {
+  return visible.length ? h(Box, {flexDirection: 'column', paddingTop: leading, gap: 1, flexShrink: 0},
+    visible.map(bubble => h(MessageBubble, {key: bubble.message.id, bubble, active, theme, outgoing, readOutbox})))
+    : h(Text, {color: theme.muted, wrap: 'truncate-end'}, empty);
 }
 
 export function App({service, demo = false, readClipboard = readSystemClipboard, playNotification = playNotificationSound,
@@ -89,6 +101,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const [folders, setFolders] = useState(() => service.folders());
   const [connection, setConnection] = useState(() => service.connection());
   const [folderChoice, setFolderChoice] = useState('all');
+  const [inbox, setInbox] = useState(null);
   const [limit, setLimit] = useState(chatBatch);
   const [listing, setListing] = useState(null);
   const [listLoading, setListLoading] = useState(true);
@@ -96,6 +109,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const [listRevision, setListRevision] = useState(0);
   const [chatChoice, setChatChoice] = useState(null);
   const [openedChat, setOpenedChat] = useState(null);
+  const [broTarget, setBroTarget] = useState(null);
   const [historyErrorChat, setHistoryErrorChat] = useState(null);
   const [olderLoadingChat, setOlderLoadingChat] = useState(null);
   const [messagePosition, setMessagePosition] = useState(null);
@@ -106,9 +120,11 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const [clipboard, setClipboard] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [imageFrame, setImageFrame] = useState('');
-  const [stickerFrames, setStickerFrames] = useState(() => new Map());
+  const [thumbnailFrames, setThumbnailFrames] = useState(() => new Map());
   const [detailOffset, setDetailOffset] = useState(0);
   const [notice, setNotice] = useState(service.notificationsReady === false ? 'Notifiche Telegram non disponibili.' : '');
+  const [feedback, setFeedback] = useState('');
+  const [consolePanel, setConsolePanel] = useState(null);
   const [activity, setActivity] = useState(null);
   const [audioStatus, setAudioStatus] = useState(null);
   const [preferences, setPreferences] = useState(initialPreferences);
@@ -126,7 +142,11 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const playback = useRef(null);
   const lastDraft = useRef(draft);
   const imageViewer = useRef(null);
-  const loadingSticker = useRef(false);
+  const loadingThumbnails = useRef(new Set());
+  const loadingInbox = useRef(null);
+  const commandHistory = useRef([]);
+  const mainReturn = useRef(null);
+  const broReturn = useRef(null);
   const nextSoundAt = useRef(0);
   const selectedByFolder = useRef(new Map());
 
@@ -136,20 +156,33 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const [terminalCols, rows] = size;
   const cols = Math.max(1, terminalCols - 1);
   const wide = preferences.layout === 'auto' && cols >= theme.splitAt;
-  const chatWidth = wide ? Math.max(22, Math.min(40, Math.floor(cols * 0.32))) : cols;
-  const messageWidth = wide ? cols - chatWidth : cols;
-  const folderIndex = folders.findIndex(folder => folder.id === folderChoice);
-  const activeFolderIndex = folderIndex === -1 ? folders.findIndex(folder => folder.id === 'all') : folderIndex;
-  const folder = folders[activeFolderIndex];
-  const activeList = listing?.folderId === folder.id ? listing : null;
-  const chats = activeList?.items ?? emptyChats;
+  const broFocused = broTarget !== null;
+  const broChat = service.agentBro?.(broTarget?.id ?? preferences.agentBroChatId) ?? broTarget;
+  const splitBro = wide && cols >= 91 && Boolean(broChat);
+  const chatWidth = wide ? Math.max(26, Math.min(38, Math.floor(cols * (splitBro ? 0.24 : 0.31)))) : cols;
+  const broWidth = splitBro ? Math.max(28, Math.min(42, Math.floor(cols * 0.27))) : 0;
+  const mainWidth = wide ? cols - chatWidth - 1 - (splitBro ? broWidth + 1 : 0) : cols;
+  const messageWidth = broFocused ? splitBro ? broWidth : cols : mainWidth;
+  const tabs = inbox ? [...folders, {id: inboxId, title: inbox.unreadOnly ? 'Non lette' : 'Tutte + archivio'}] : folders;
+  const folderIndex = tabs.findIndex(folder => folder.id === folderChoice);
+  const activeFolderIndex = folderIndex === -1 ? tabs.findIndex(folder => folder.id === 'all') : folderIndex;
+  const folder = tabs[activeFolderIndex];
   const folderId = folder.id;
+  const activeList = folderId === inboxId ? inbox.snapshot : listing?.folderId === folderId ? listing : null;
+  const onlyBro = splitBro && folderId !== inboxId && activeList?.items.length === 1 && activeList.items[0].id === broChat.id;
+  const chats = splitBro && folderId !== inboxId ? activeList?.items.filter(chat => chat.id !== broChat.id) ?? emptyChats
+    : activeList?.items ?? emptyChats;
   const selectedChat = chats.find(chat => chat.id === chatChoice)
     ?? chats.find(chat => chat.id === selectedByFolder.current.get(folderId)) ?? chats[0];
-  const displayedChat = mode === 'chats' ? selectedChat : chats.find(chat => chat.id === openedChat?.id) ?? openedChat;
+  const mainMode = broFocused ? mainReturn.current?.mode : mode;
+  const mainChat = mainMode === 'chats' ? selectedChat : chats.find(chat => chat.id === openedChat?.id) ?? openedChat;
+  const displayedChat = broFocused ? broChat : mainChat;
   const chatId = displayedChat?.id ?? null;
+  const passiveChat = splitBro ? broFocused ? mainChat : broChat : null;
+  const passiveChatId = passiveChat?.id ?? null;
   const chatIndex = Math.max(0, chats.indexOf(selectedChat));
   const cachedMessages = useSyncExternalStore(history.subscribe, () => history.snapshot(chatId));
+  const passiveMessages = useSyncExternalStore(history.subscribe, () => history.snapshot(passiveChatId));
   const hasHistory = cachedMessages !== undefined;
   const chatMessages = cachedMessages ?? emptyChats;
   const browsingChats = mode === 'chats';
@@ -160,18 +193,30 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const audioPlaying = audioStatus?.chatId === chatId && audioStatus?.id === message?.id;
   const audioAction = message?.audio?.file && (audioPlaying ? 'Ferma audio' : 'Ascolta');
   const editing = ['compose', 'attach', 'confirm', 'clipboard'].includes(mode);
-  const footer = preferences.showLegend === false ? []
-    : footerRows({mode: emojiOpen ? 'emoji' : mode, more: activeList?.more, cols, rows, preferences,
+  const footer = preferences.showLegend === false || consolePanel ? []
+    : footerRows({mode: emojiOpen ? 'emoji' : mode, more: activeList?.more, cols, rows: rows - Number(editing), preferences,
       hasLinks: messageLinks.length > 0, demo, audioAction, stickerPreview: Boolean(imagePreview?.label)});
-  const panelHeight = Math.max(4, rows - 4 - Number(editing) - footer.length);
+  // Leave one terminal row free so Windows can update individual lines without clearing the viewport.
+  const panelHeight = Math.max(4, rows - 5 - Number(editing) - footer.length);
   const page = panelHeight - 3;
   const bodyWidth = Math.max(1, messageWidth - 4);
+  const passiveBodyWidth = Math.max(1, (broFocused ? mainWidth : broWidth) - 4);
   const emojiColumnCount = emojiColumns(bodyWidth);
   const showAuthors = showChatAuthors(displayedChat?.type);
   const messageClock = preferences.showSeconds ? clockWithSeconds : clock;
-  const bubbles = useMemo(() => layoutConversation(chatMessages, bodyWidth, {showAuthors, clock: messageClock, stickerFrames}),
-    [chatMessages, bodyWidth, showAuthors, messageClock, stickerFrames]);
-  const {visible, leading} = conversationViewport(bubbles, messagePosition, page);
+  const matte = theme.background;
+  const audioId = audioStatus?.chatId === chatId ? audioStatus.id : null;
+  const bubbles = useMemo(() => layoutConversation(chatMessages, bodyWidth, {
+    showAuthors, clock: messageClock, thumbnailFrames, background: matte, audioId,
+  }), [chatMessages, bodyWidth, showAuthors, messageClock, thumbnailFrames, matte, audioId]);
+  const passiveAuthors = showChatAuthors(passiveChat?.type);
+  const passiveBubbles = useMemo(() => layoutConversation(passiveMessages ?? emptyChats, passiveBodyWidth, {
+    showAuthors: passiveAuthors, clock: messageClock, thumbnailFrames, background: matte,
+  }), [passiveMessages, passiveBodyWidth, passiveAuthors, messageClock, thumbnailFrames, matte]);
+  const viewport = conversationViewport(bubbles, messagePosition, page);
+  const passiveViewport = conversationViewport(passiveBubbles, broFocused ? mainReturn.current?.messagePosition : null, page);
+  const helpLines = useMemo(() => consolePanel?.kind === 'help' ? legendRows(cols - 4, preferences) : [],
+    [consolePanel?.kind, cols, preferences]);
   const activeChatId = mode === 'chats' ? null : chatId;
   const contactStatus = activeChatId !== null && mode !== 'links' ? service.presence?.(activeChatId) : undefined;
   const fullPresence = contactStatus ? presenceLabel(contactStatus) : '';
@@ -179,14 +224,14 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     ? fullPresence : presenceLabel(contactStatus, {compact: true});
   const typing = activeChatId !== null && mode !== 'links' && !emojiOpen
     ? typingLabel(service.typing?.(activeChatId) ?? [], showAuthors, Math.floor(bodyWidth * 0.8) - 2) : '';
-  const seenId = focused && !settingsOpen && !busy && !emojiOpen && cols >= 24 && rows >= 10
+  const seenId = focused && !settingsOpen && !busy && !emojiOpen && !consolePanel && cols >= 24 && rows >= 10
     && ['messages', 'compose', 'attach', 'confirm'].includes(mode)
-    ? lastVisibleMessage(visible.toReversed().map(bubble => bubble.message)) : 0;
+    ? lastVisibleMessage(viewport.visible.toReversed().map(bubble => bubble.message)) : 0;
   const readOutbox = service.readOutbox(chatId);
   const soundOn = preferences.sound;
-  const scope = useRef({folderId, chatId, limit, mode, soundOn});
+  const scope = useRef({folderId, chatId, passiveChatId, limit, mode, soundOn});
 
-  useLayoutEffect(() => { scope.current = {folderId, chatId, limit, mode, soundOn}; }, [folderId, chatId, limit, mode, soundOn]);
+  useLayoutEffect(() => { scope.current = {folderId, chatId, passiveChatId, limit, mode, soundOn}; }, [folderId, chatId, passiveChatId, limit, mode, soundOn]);
   useLayoutEffect(() => { history.focus(activeChatId); }, [history, activeChatId]);
   useLayoutEffect(() => {
     const edited = draft !== lastDraft.current;
@@ -205,7 +250,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   }, []);
 
   useEffect(() => observeTerminalFocus(stdin, stdout, setFocused), [stdin, stdout]);
-  useEffect(() => () => imageViewer.current?.abort(), []);
+  useEffect(() => () => { imageViewer.current?.abort(); loadingInbox.current?.abort(); }, []);
 
   useEffect(() => {
     alive.current = true;
@@ -237,8 +282,10 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       if (change.incoming || change.type === 'notification') flash(change.chatId);
       if (change.type === 'connection') setConnection(service.connection());
       if (change.type === 'folders') setFolders(service.folders());
-      if (change.type === 'outbox' && scope.current.chatId === change.chatId) refreshReceipts(value => value + 1);
-      if (['presence', 'typing'].includes(change.type) && scope.current.mode !== 'chats' && scope.current.chatId === change.chatId) {
+      const currentChat = scope.current.chatId === change.chatId;
+      const otherChat = scope.current.passiveChatId === change.chatId;
+      if (change.type === 'outbox' && (currentChat || otherChat)) refreshReceipts(value => value + 1);
+      if (['presence', 'typing'].includes(change.type) && (otherChat || currentChat && scope.current.mode !== 'chats')) {
         refreshPresence(value => value + 1);
       }
       if (change.type === 'notification') {
@@ -251,13 +298,16 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       if (change.type === 'chats' && !chatTimer) chatTimer = setTimeout(() => {
         chatTimer = undefined;
         const {folderId, limit} = scope.current;
-        const snapshot = service.chatSnapshot(folderId, limit);
-        setListing(previous => previous?.folderId === folderId ? {...snapshot, folderId} : previous);
+        if (folderId !== inboxId) {
+          const snapshot = service.chatSnapshot(folderId, limit);
+          setListing(previous => previous?.folderId === folderId ? {...snapshot, folderId} : previous);
+        } else refreshPresence(value => value + 1);
+        setInbox(previous => previous && {...previous, snapshot: service.inboxSnapshot(previous.unreadOnly)});
       }, 100);
       if (change.type === 'messages') {
         history.invalidate(change.chatId, change.removedIds, change.edit);
-        if (scope.current.chatId !== change.chatId) return;
-        if (change.error) {
+        if (!currentChat && !otherChat) return;
+        if (currentChat && change.error) {
           setNotice(line(change.error));
           playSound(playError);
         }
@@ -284,6 +334,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   }, [chatId, mode]);
 
   useEffect(() => {
+    if (folderId === inboxId) { setListLoading(false); return; }
     let current = true;
     setListLoading(true);
     service.chats(folderId, limit).then(data => {
@@ -292,6 +343,15 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       .finally(() => { if (current) { setListLoading(false); setBooting(false); } });
     return () => { current = false; };
   }, [service, folderId, limit, listRevision]);
+
+  useEffect(() => {
+    if (connection !== 'connectionStateReady' || !service.resolveAgentBro) return;
+    let current = true;
+    void service.resolveAgentBro(preferences.agentBroChatId).then(() => {
+      if (current) refreshPresence(value => value + 1);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [service, connection, preferences.agentBroChatId]);
 
   useEffect(() => {
     let current = true;
@@ -331,33 +391,46 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   }, [chatId, history, revision, hasHistory, browsingChats, showHistory]);
 
   useEffect(() => {
+    if (passiveChatId === null || passiveChatId === chatId) return;
+    const timer = setTimeout(() => { void history.load(passiveChatId).catch(() => {}); }, 100);
+    return () => clearTimeout(timer);
+  }, [passiveChatId, chatId, history, revision]);
+
+  useEffect(() => {
     if (messagePosition && hasHistory && message?.id !== messagePosition.id) setMessagePosition(null);
   }, [hasHistory, message, messagePosition]);
 
-  const inlineSticker = mode === 'messages' && cols >= 24 && rows >= 10 && !settingsOpen && !emojiOpen && !busy
-    && connection === 'connectionStateReady' && visible.findLast(({message}) => {
-      const file = message.sticker?.preview;
-      return file && !stickerFrames.has(file.id);
-    })?.message.sticker.preview;
+  const thumbnails = [];
+  if (showHistory && !consolePanel && !settingsOpen && !emojiOpen && cols >= 24 && rows >= 10) {
+    const panes = [[passiveViewport, passiveBodyWidth]];
+    if (['chats', 'messages', 'compose', 'attach', 'confirm'].includes(mode)) panes.unshift([viewport, bodyWidth]);
+    for (const [pane, width] of panes) {
+      for (const {message} of pane.visible.toReversed()) {
+        const request = thumbnailRequest(message, bubbleContentWidth(width), matte);
+        if (request && !thumbnailFrames.has(request.key) && (request.source.data || connection === 'connectionStateReady')) {
+          thumbnails.push(request);
+        }
+      }
+    }
+  }
   useEffect(() => {
-    if (!inlineSticker || loadingSticker.current) return;
-    loadingSticker.current = true;
-    // Load one visible sticker at a time and keep only the small rendered frames.
-    void (async () => {
-      let frame = null;
-      try {
-        const data = await service.image(inlineSticker);
-        frame = (await previewImage(data, 12, 6)).split('\n');
-      } catch { /* The label is still available and Enter can retry. */ }
-      loadingSticker.current = false;
-      if (!alive.current) return;
-      setStickerFrames(previous => {
-        const next = new Map(previous).set(inlineSticker.id, frame);
-        if (next.size > stickerCacheLimit) next.delete(next.keys().next().value);
-        return next;
-      });
-    })();
-  }, [inlineSticker, service, stickerFrames]);
+    for (const request of thumbnails) {
+      const {key, source, columns, rows} = request;
+      if (loadingThumbnails.current.size >= 2) break;
+      if (loadingThumbnails.current.has(key)) continue;
+      loadingThumbnails.current.add(key);
+      void loadThumbnail(service, source, true).then(data => previewImage(data, columns, rows, matte))
+        .then(frame => frame.split('\n'), () => null).then(frame => {
+          loadingThumbnails.current.delete(key);
+          if (!alive.current) return;
+          setThumbnailFrames(previous => {
+            const next = new Map(previous).set(key, frame);
+            if (next.size > thumbnailCacheLimit) next.delete(next.keys().next().value);
+            return next;
+          });
+        });
+    }
+  }, [thumbnails, service, matte]);
 
   const preview = mode === 'clipboard' ? clipboard?.data : mode === 'image' ? imagePreview?.data : null;
   useEffect(() => {
@@ -380,6 +453,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     sending.current = true;
     setBusy(label);
     setNotice('');
+    setFeedback('');
     try { await task(); }
     catch (error) {
       if (alive.current) {
@@ -409,6 +483,95 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     setDraft('');
     setFile('');
     setNotice('');
+    setFeedback('');
+  }
+
+  function enterBro(target) {
+    if (!target || broFocused) return;
+    const sameChat = mode !== 'chats' && chatId === target.id;
+    mainReturn.current = sameChat ? {mode: 'chats', draft: '', file: '', messagePosition: null}
+      : {mode, draft, file, messagePosition};
+    const saved = broReturn.current?.id === target.id ? broReturn.current : null;
+    const nextDraft = sameChat ? draft : saved?.draft ?? '';
+    lastDraft.current = nextDraft;
+    setDraft(nextDraft);
+    setFile('');
+    setMessagePosition(sameChat ? messagePosition : saved?.messagePosition ?? null);
+    setBroTarget(target);
+    setMode((sameChat ? mode : saved?.mode) === 'compose' ? 'compose' : 'messages');
+    setNotice('');
+    setFeedback('');
+  }
+
+  function leaveBro() {
+    const previous = mainReturn.current;
+    if (!broTarget || !previous) return;
+    broReturn.current = {id: broTarget.id, mode, draft, messagePosition};
+    setBroTarget(null);
+    lastDraft.current = previous.draft;
+    setDraft(previous.draft);
+    setFile(previous.file);
+    setMessagePosition(previous.messagePosition);
+    setMode(previous.mode);
+    setNotice('');
+    setFeedback('');
+  }
+
+  function toggleBro() {
+    if (broFocused) { leaveBro(); return; }
+    if (broChat) { enterBro(broChat); return; }
+    void perform('Cerco Agent Bro…', async () => {
+      const target = await service.resolveAgentBro?.(preferences.agentBroChatId);
+      if (!target) throw new Error('Apri la chat di Agent Bro e usa :bro qui per assegnarla.');
+      if (alive.current) enterBro(target);
+    });
+  }
+
+  function goToFolder(id) {
+    if (broFocused) leaveBro();
+    if (id !== folderId) {
+      if (selectedChat) selectedByFolder.current.set(folderId, selectedChat.id);
+      setFolderChoice(id);
+      setLimit(chatBatch);
+      selectChat(null);
+    }
+    setMode('chats');
+  }
+
+  function openConversation(chat) {
+    if (!chat) return;
+    if (chat.id === broChat?.id) { if (!broFocused) enterBro(chat); return; }
+    if (broFocused) leaveBro();
+    if (chat.id !== openedChat?.id) {
+      setDraft('');
+      setFile('');
+      setMessagePosition(null);
+    }
+    if (chats.some(item => item.id === chat.id)) setChatChoice(chat.id);
+    setOpenedChat(chat);
+    setNotice('');
+    setFeedback('');
+    setMode('messages');
+  }
+
+  function openInbox(unreadOnly, navigate) {
+    if (connection === 'connectionStateWaitingForNetwork') {
+      setNotice('Riconnettiti a Telegram per caricare tutte le cartelle.');
+      return;
+    }
+    const controller = new AbortController();
+    void perform('Carico tutte le cartelle… · Esc annulla', async () => {
+      loadingInbox.current = controller;
+      try {
+        const cancelled = new Promise(resolve => controller.signal.addEventListener('abort', () => resolve(null), {once: true}));
+        const snapshot = await Promise.race([service.loadInbox(unreadOnly, controller.signal), cancelled]);
+        if (!snapshot || !alive.current || controller.signal.aborted) return;
+        setInbox({unreadOnly, snapshot});
+        if (navigate) goToFolder(inboxId);
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally { loadingInbox.current = null; }
+    });
   }
 
   function refreshHistory(id) {
@@ -418,10 +581,111 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
 
   function refresh() {
     setNotice('');
+    setFeedback('');
     setHistoryErrorChat(null);
-    setStickerFrames(previous => new Map([...previous].filter(([, frame]) => frame)));
+    setThumbnailFrames(previous => new Map([...previous].filter(([, frame]) => frame)));
+    if (folderId === inboxId) openInbox(inbox.unreadOnly, false);
     setListRevision(value => value + 1);
     refreshHistory(chatId);
+    if (passiveChatId !== null) history.invalidate(passiveChatId);
+  }
+
+  function markFoldersRead(targets) {
+    void perform('Segno come lette le cartelle…', async () => {
+      const failed = [];
+      for (const [index, target] of targets.entries()) {
+        if (!alive.current) return;
+        setBusy(`Lettura ${index + 1}/${targets.length} · ${line(target.title)}`);
+        try { await service.readFolder(target.id); }
+        catch { failed.push(line(target.title)); }
+      }
+      if (!alive.current) return;
+      setInbox(previous => previous && {...previous, snapshot: service.inboxSnapshot(previous.unreadOnly)});
+      if (failed.length) throw new Error(`${targets.length - failed.length}/${targets.length} cartelle aggiornate. Da riprovare ${failed.join(', ')}.`);
+      setFeedback(targets.length > 1 ? 'Tutte le cartelle segnate come lette.' : `${line(targets[0].title)} segnata come letta.`);
+    });
+  }
+
+  function results(title, kind, items) {
+    setConsolePanel({kind: 'results', title, resultKind: kind, items, index: 0});
+  }
+
+  function runCommand(value) {
+    setConsolePanel(null);
+    setNotice('');
+    setFeedback('');
+    let command;
+    try { command = parseCommand(value); }
+    catch (error) { setNotice(error.message); return; }
+    if (!command) return;
+    const {name, argument} = command;
+    switch (name) {
+      case 'help': setConsolePanel({kind: 'help', offset: 0}); break;
+      case 'q': exit(); break;
+      case 'impostazioni': setSettingsOpen(true); break;
+      case 'aggiorna': refresh(); break;
+      case 'ultimo':
+        if (browsingChats && selectedChat) openConversation(selectedChat);
+        setMessagePosition(null);
+        break;
+      case 'inbox': openInbox(argument !== 'tutte', true); break;
+      case 'archivio': goToFolder('archive'); break;
+      case 'cartella': {
+        const matching = tabs.filter(item => chatName(item.title).includes(chatName(argument)));
+        const exact = matching.filter(item => chatName(item.title) === chatName(argument));
+        if (!matching.length) setNotice('Nessuna cartella corrispondente.');
+        else if (exact.length === 1 || matching.length === 1) goToFolder((exact[0] ?? matching[0]).id);
+        else results('Cartelle', 'folder', exact.length ? exact : matching);
+        break;
+      }
+      case 'chat': {
+        void perform('Cerco la chat…', async () => {
+          const matches = await service.findChats(argument);
+          if (!alive.current) return;
+          if (!matches.length) throw new Error('Nessuna chat corrispondente.');
+          const exact = matches.filter(chat => chatName(chat.title) === chatName(argument));
+          if (exact.length === 1 || matches.length === 1) openConversation(exact[0] ?? matches[0]);
+          else results('Chat corrispondenti', 'chat', exact.length ? exact : matches);
+        });
+        break;
+      }
+      case 'bro': {
+        if (!argument) { toggleBro(); break; }
+        if (argument === 'qui' && (browsingChats || !displayedChat)) {
+          setNotice('Apri la chat da assegnare prima di usare :bro qui.');
+          break;
+        }
+        void perform('Salvo Agent Bro…', async () => {
+          await savePreferences({...preferences, agentBroChatId: argument === 'qui' ? displayedChat.id : null});
+          if (!alive.current) return;
+          if (argument === 'qui') enterBro(displayedChat);
+          else if (broFocused) leaveBro();
+          setFeedback(argument === 'qui' ? `Pannello Agent Bro collegato a ${line(displayedChat.title)}.` : 'Rilevamento automatico di Agent Bro attivo.');
+        });
+        break;
+      }
+      case 'leggi': {
+        if (connection === 'connectionStateWaitingForNetwork') {
+          setNotice('Riconnettiti a Telegram per segnare le chat come lette.');
+          break;
+        }
+        if (argument === 'tutti' || argument === 'cartella') {
+          if (argument === 'cartella' && folderId === inboxId) {
+            setNotice('Scegli una cartella Telegram o usa :leggi tutti.');
+            break;
+          }
+          const all = argument === 'tutti';
+          const label = all ? 'Tutte le chat, archivio incluso.' : line(folder.title);
+          setConsolePanel({kind: 'confirm', label, targets: all ? folders : [folder]});
+        } else if (chatId !== null) {
+          void perform('Segno la chat come letta…', async () => {
+            await service.markChatRead(chatId);
+            if (alive.current) setFeedback(`${line(displayedChat.title)} segnata come letta.`);
+          });
+        } else setNotice('Seleziona prima una chat.');
+        break;
+      }
+    }
   }
 
   function scrollMessages(direction, byPage) {
@@ -461,6 +725,13 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   }
 
   function paste(value) {
+    if (consolePanel?.kind === 'input') {
+      const insert = text => setConsolePanel(current => current?.kind === 'input'
+        ? {...current, ...editCommand(current, text, {})} : current);
+      if (value) insert(value);
+      else void readClipboard().then(({text}) => { if (text) insert(text); }).catch(() => {});
+      return;
+    }
     if (busy || settingsOpen || emojiOpen || chatId === null || !['messages', 'compose', 'attach'].includes(mode)) return;
     if (value) { pasteText(value); return; }
     void perform('Leggo gli appunti…', async () => {
@@ -479,7 +750,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     const controller = new AbortController();
     imageViewer.current = controller;
     try {
-      if (await showSystemImage(image, {signal: controller.signal}) && alive.current) exit();
+      await showSystemImage(image, {signal: controller.signal});
     } finally { imageViewer.current = null; }
   }
 
@@ -489,7 +760,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     let action = 'unsupported';
     if (preferences.viewer === 'auto' && process.env.WT_SESSION && !process.env.TMUX) {
       await suspendTerminal(async () => {
-        action = await terminalImage(image, {stdin, stdout, originalKey: shortcuts.original, accent: theme.accent, stickerLabel: label});
+        action = await terminalImage(image, {stdin, stdout, originalKey: shortcuts.original, accent: theme.accent, label});
       });
     }
     if (action === 'exit') exit();
@@ -521,6 +792,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     const current = {chatId, id: message.id, controller};
     playback.current = current;
     setNotice('');
+    setFeedback('');
     setAudioStatus({chatId, id: message.id, label: 'Scarico audio…'});
     current.done = (async () => {
       try {
@@ -562,14 +834,92 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     if (step) setEmojiIndex(value => Math.max(0, Math.min(emojis.length - 1, value + step)));
   }
 
+  function handleConsoleInput(input, key) {
+    if (key.escape) { setConsolePanel(null); return; }
+    const {kind} = consolePanel;
+    if (kind === 'confirm') {
+      if (key.return) {
+        setConsolePanel(null);
+        markFoldersRead(consolePanel.targets);
+      }
+      return;
+    }
+    const step = key.upArrow || key.pageUp ? -(key.pageUp ? page : 1)
+      : key.downArrow || key.pageDown ? key.pageDown ? page : 1 : 0;
+    if (kind === 'help') {
+      if (step) setConsolePanel({...consolePanel, offset: Math.max(0, Math.min(helpLines.length - page, consolePanel.offset + step))});
+      return;
+    }
+    if (kind === 'results') {
+      const {items, index} = consolePanel;
+      if (step) setConsolePanel({...consolePanel, index: Math.max(0, Math.min(items.length - 1, index + step))});
+      if (key.return) {
+        setConsolePanel(null);
+        if (consolePanel.resultKind === 'folder') goToFolder(items[index].id);
+        else openConversation(items[index]);
+      }
+      return;
+    }
+    if (key.return) {
+      const value = consolePanel.value.trim();
+      if (value && value !== commandHistory.current.at(-1)) commandHistory.current = [...commandHistory.current.slice(-39), value];
+      runCommand(value);
+      return;
+    }
+    if (key.tab) {
+      const value = completeCommand(consolePanel.value, tabs);
+      setConsolePanel({...consolePanel, value, cursor: value.length});
+      return;
+    }
+    if (key.upArrow || key.downArrow) {
+      const history = commandHistory.current;
+      const old = consolePanel.historyIndex;
+      const index = Math.max(0, Math.min(history.length, old + (key.upArrow ? -1 : 1)));
+      const historyDraft = old === history.length ? consolePanel.value : consolePanel.historyDraft;
+      const value = history[index] ?? historyDraft;
+      setConsolePanel({...consolePanel, value, cursor: value.length, historyIndex: index, historyDraft});
+      return;
+    }
+    if ((key.ctrl || key.meta) && input.toLowerCase() === 'v') { paste(''); return; }
+    setConsolePanel({...consolePanel, ...editCommand(consolePanel, input, key)});
+  }
+
+  function goBack() {
+    if (mode === 'messages') {
+      if (broFocused) leaveBro();
+      else { setMode('chats'); setNotice(''); setFeedback(''); }
+    } else if (mode === 'confirm') setMode('attach');
+    else if (mode === 'clipboard') { setMode(clipboard.returnTo); setClipboard(null); setImageFrame(''); }
+    else if (mode === 'links') { setMode(linkView.returnTo); setLinkView(null); }
+    else { setMode('messages'); setImageFrame(''); setImagePreview(null); }
+  }
+
   function handleInput(input, key) {
     if (emojiOpen) {
       if (key.ctrl && input.toLowerCase() === 'e') setEmojiIndex(null);
       else handleEmoji(key);
       return;
     }
-    if (key.escape) { exit(); return; }
-    if (settingsOpen || busy) return;
+    if (settingsOpen) return;
+    if (consolePanel) { handleConsoleInput(input, key); return; }
+    if (busy || sending.current) {
+      if (key.escape) loadingInbox.current?.abort();
+      return;
+    }
+    if (key.escape) {
+      if (mode === 'chats') exit();
+      else goBack();
+      return;
+    }
+    if (key.ctrl && input.toLowerCase() === 'b' && ['chats', 'messages', 'compose'].includes(mode)) {
+      toggleBro();
+      return;
+    }
+    if ((input === ':' || input === '?') && !key.ctrl && !key.meta && ['chats', 'messages'].includes(mode)) {
+      setConsolePanel(input === '?' ? {kind: 'help', offset: 0}
+        : {kind: 'input', value: '', cursor: 0, historyIndex: commandHistory.current.length, historyDraft: ''});
+      return;
+    }
     if (key.ctrl && input.toLowerCase() === 'e' && chatId !== null && ['messages', 'compose'].includes(mode)) {
       setMode('compose');
       setEmojiIndex(0);
@@ -579,11 +929,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       if (mode === 'chats') return;
       if (mode === 'compose' && draft) setDraft(eraseLast);
       else if (mode === 'attach' && file) setFile(eraseLast);
-      else if (mode === 'messages') { setMode('chats'); setNotice(''); }
-      else if (mode === 'confirm') setMode('attach');
-      else if (mode === 'clipboard') { setMode(clipboard.returnTo); setClipboard(null); setImageFrame(''); }
-      else if (mode === 'links') { setMode(linkView.returnTo); setLinkView(null); }
-      else { setMode('messages'); setImageFrame(''); setImagePreview(null); }
+      else goBack();
       return;
     }
     if (input.toLowerCase() === 'v' && (key.ctrl || key.meta)) { paste(''); return; }
@@ -619,24 +965,11 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     if (mode === 'chats') {
       if (key.leftArrow || key.rightArrow || key.tab) {
         const direction = key.leftArrow || key.shift ? -1 : 1;
-        const next = (activeFolderIndex + direction + folders.length) % folders.length;
-        if (next !== activeFolderIndex) {
-          if (chatId !== null) selectedByFolder.current.set(folderId, chatId);
-          setFolderChoice(folders[next].id);
-          setLimit(chatBatch);
-          selectChat(null);
-        }
+        const next = (activeFolderIndex + direction + tabs.length) % tabs.length;
+        if (next !== activeFolderIndex) goToFolder(tabs[next].id);
         return;
       }
-      if (key.return && selectedChat) {
-        if (selectedChat.id !== openedChat?.id) {
-          setDraft('');
-          setFile('');
-          setMessagePosition(null);
-        }
-        setOpenedChat(selectedChat);
-        setMode('messages');
-      }
+      if (key.return) openConversation(selectedChat);
       if (key.upArrow || key.downArrow || key.pageUp || key.pageDown) {
         const step = key.pageUp ? -page : key.pageDown ? page : key.upArrow ? -1 : 1;
         const next = chats[Math.max(0, Math.min(chats.length - 1, chatIndex + step))];
@@ -657,10 +990,12 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       }
       if ((key.return || matches('original')) && message?.photo) {
         void perform('Scarico immagine…', async () => openImage(await service.image(message.photo), matches('original')));
-      } else if ((key.return || matches('original')) && message?.sticker) {
+      } else if ((key.return || matches('original')) && message?.sticker?.preview) {
         void perform('Scarico sticker…', () => openSticker(message.sticker, matches('original')));
-      } else if (key.return && message?.audio?.file) {
+      } else if ((key.return || input === ' ' && !key.ctrl && !key.meta) && message?.audio?.file) {
         toggleAudio();
+      } else if (key.return && message?.media?.preview) {
+        void perform('Apro anteprima…', async () => openImage(await loadThumbnail(service, thumbnailSource(message)), false, line(message.media.label)));
       } else if (key.return && message?.text) {
         setDetailOffset(0);
         setMode('detail');
@@ -669,7 +1004,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     }
 
     if (mode === 'image' || mode === 'clipboard') {
-      if (matches('original') && preview) void perform(imagePreview?.label ? 'Apro lo sticker…' : 'Apro l’originale…', () => openNativePhoto(preview));
+      if (matches('original') && preview) void perform('Apro l’immagine…', () => openNativePhoto(preview));
       if (mode === 'clipboard' && key.return && chatId !== null) void perform('Invio screenshot…', async () => {
         await service.sendClipboardPhoto(chatId, clipboard.data);
         if (alive.current) {
@@ -723,21 +1058,24 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
 
   const chatStart = Math.max(0, chatIndex - page + 1);
   const chatRows = chats.slice(chatStart, chatStart + page).map(chat => {
-    const current = chat.id === chatId;
+    const current = chat.id === mainChat?.id;
     const flash = chatFlashes.get(chat.id);
-    const unread = chat.unread > 99 ? '99+' : String(chat.unread);
-    return h(Box, {key: chat.id, justifyContent: 'space-between', backgroundColor: current ? theme.selection : undefined},
+    const unread = chat.unread > 99 ? '99+' : chat.unread ? String(chat.unread) : chat.markedUnread ? '●' : '';
+    return h(Box, {key: chat.id, height: 1, flexShrink: 0, backgroundColor: current ? theme.selection : undefined},
+      h(Text, {color: theme.accent, bold: true}, current ? '› ' : '  '),
       h(Box, {flexGrow: 1, flexShrink: 1}, h(Text, {
         color: flash === 'bright' ? theme.onAccent : flash || current ? theme.accent : theme.text,
         backgroundColor: flash === 'bright' ? theme.accent : flash === 'soft' ? theme.activeFolder : undefined,
         bold: current || Boolean(flash), wrap: 'truncate-end',
       }, line(chat.title))),
-      h(Text, {color: chat.unread ? theme.warning : theme.muted}, chat.unread ? ` ${unread} ` : chat.pinned ? ' · ' : ''));
+      chat.pinned && h(Text, {color: theme.secondary}, ' 📌'),
+      unread && h(Text, {color: theme.warning, backgroundColor: theme.ribbon, bold: true}, ` ${unread} `));
   });
   const title = line(displayedChat?.title || 'Messaggi');
-  let content = visible.length ? h(Box, {flexDirection: 'column', paddingTop: leading, gap: 1, flexShrink: 0},
-    visible.map(bubble => h(MessageBubble, {key: bubble.message.id, bubble, active: mode === 'messages', theme, outgoing, readOutbox})))
-    : h(Text, {color: theme.muted}, chatId !== null ? 'Nessun messaggio' : 'Scegli una chat');
+  const broTitle = broChat?.title && chatName(broChat.title) !== 'agent bro' ? `Agent Bro · ${line(broChat.title)}` : 'Agent Bro';
+  const sameAsBro = splitBro && !broFocused && chatId === broChat.id;
+  let content = showConversation(viewport, {active: mode === 'messages', theme, outgoing, readOutbox,
+    empty: chatId !== null ? 'Nessun messaggio' : 'Scegli una chat'});
   if (chatId !== null && !hasHistory) content = historyErrorChat === chatId
     ? h(Text, {color: theme.muted, wrap: 'truncate-end'}, `Premi ${shortcuts.refresh} per riprovare`)
     : h(Spinner, {label: 'Carico i messaggi…'});
@@ -757,38 +1095,75 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     ];
   }
   if (emojiOpen) content = h(EmojiPicker, {index: emojiIndex, columns: emojiColumnCount, rows: page});
+  if (sameAsBro) content = h(Text, {color: theme.muted, wrap: 'truncate-end'}, 'Invio o Ctrl+B per aprire Agent Bro');
   const value = mode === 'compose' ? draft : mode === 'clipboard' ? `${clipboard.width} × ${clipboard.height} · PNG` : file;
   const input = mode === 'compose' ? 'messaggio' : mode === 'attach' ? 'percorso foto'
     : mode === 'clipboard' ? `screenshot → ${title}` : `invia in ${title}`;
+  const emptyList = onlyBro ? 'Agent Bro a destra' : folderId === inboxId && inbox.unreadOnly ? 'Tutto letto' : 'Cartella vuota';
   const listContent = chatRows.length ? chatRows : listLoading || !activeList && !notice
-    ? h(Spinner, {label: 'Carico le chat…'}) : h(Text, {color: theme.muted}, notice && !activeList ? `Premi ${shortcuts.refresh} per riprovare` : 'Cartella vuota');
-  const count = activeList ? `  ${chats.length}${activeList.more ? '+' : ''}` : '';
+    ? h(Spinner, {label: 'Carico le chat…'}) : h(Text, {color: theme.muted, wrap: 'truncate-end'}, notice && !activeList ? `Premi ${shortcuts.refresh} per riprovare` : emptyList);
+  const count = activeList ? `${chats.length}${activeList.more ? '+' : ''}` : '';
   const progress = busy || (mode === 'messages' && chatId !== null && olderLoadingChat === chatId ? 'Carico i messaggi precedenti…' : '')
     || (listLoading && activeList ? 'Aggiorno le chat…' : '');
   const activityChat = line(activity?.title);
   const activityAuthor = line(activity?.author);
   const panelTitle = emojiOpen ? (footer.length ? 'Emoji' : 'Emoji · ↵ Aggiungi')
-    : mode === 'links' ? `Link / ${title}` : imagePreview?.label ? `${imagePreview.label} / ${title}` : title;
+    : mode === 'links' ? `Link / ${title}` : imagePreview?.label ? `${imagePreview.label} / ${title}`
+      : broFocused ? broTitle : sameAsBro ? 'Messaggi' : title;
   const status = progress ? h(Spinner, {label: progress})
     : notice ? h(Text, {color: theme.error, wrap: 'truncate-end'}, `! ${notice}`)
-      : audioStatus?.chatId === chatId ? h(Text, {color: theme.accent, wrap: 'truncate-end'}, `▸ ${audioStatus.label}`)
-        : activity ? h(Text, {color: theme.accent, wrap: 'truncate-end'},
+      : audioStatus?.chatId === chatId ? h(Spinner, {label: audioStatus.label})
+        : feedback ? h(Text, {color: theme.accent, wrap: 'truncate-end'}, `✓ ${feedback}`)
+          : activity ? h(Text, {color: theme.accent, wrap: 'truncate-end'},
           `● Nuovo messaggio · ${activityAuthor && activityAuthor !== activityChat ? `${activityAuthor} · ` : ''}${activityChat}`)
-          : null;
+            : null;
   if (settingsOpen) return h(SettingsView, {preferences, cols, rows, save: savePreferences, close: () => setSettingsOpen(false)});
-  if (cols < 24 || rows < 10) return h(Text, {color: theme.warning}, 'Allarga il terminale · Esc per uscire');
+  if (cols < 24 || rows < 10) return h(Text, {color: theme.warning}, 'Allarga il terminale');
   if (booting) return h(ThemeContext.Provider, {value: theme}, h(Welcome, {cols, rows, theme}));
 
+  const activePanel = panel(theme, panelTitle, !browsingChats, messageWidth, panelHeight, content,
+    {detail: emojiOpen ? '' : typing || presence, typing: Boolean(typing), accent: broFocused ? theme.secondary : theme.text});
+  const passiveTyping = !broFocused && passiveChatId !== null
+    ? typingLabel(service.typing?.(passiveChatId) ?? [], false, Math.floor(passiveBodyWidth * 0.76) - 2) : '';
+  const passiveTitle = broFocused ? line(passiveChat?.title || 'Messaggi') : broTitle;
+  const broUnread = broChat?.unread === 1 ? '1 non letto' : broChat?.unread > 1 ? `${broChat.unread} non letti` : broChat?.markedUnread ? 'Non letta' : '';
+  const passivePanel = splitBro && panel(theme, passiveTitle, false, broFocused ? mainWidth : broWidth, panelHeight,
+    passiveMessages === undefined && passiveChatId !== null
+      ? h(Text, {color: theme.muted, wrap: 'truncate-end'}, broFocused ? 'Carico i messaggi…' : 'Ctrl+B per aprire')
+      : showConversation(passiveViewport, {active: false, theme, outgoing, readOutbox: service.readOutbox(passiveChatId),
+        empty: passiveChatId !== null ? 'Nessun messaggio' : 'Scegli una chat'}),
+    {detail: passiveTyping, typing: Boolean(passiveTyping), badge: !broFocused && !passiveTyping && broUnread,
+      accent: broFocused ? theme.text : theme.secondary});
+
+  let overlay;
+  if (consolePanel?.kind === 'help') {
+    const offset = Math.min(consolePanel.offset, Math.max(0, helpLines.length - page));
+    overlay = panel(theme, 'Legenda', true, cols, panelHeight, h(CommandHelp, {lines: helpLines, offset, page}));
+  } else if (consolePanel?.kind === 'confirm') {
+    overlay = panel(theme, 'Segna come lette', true, cols, panelHeight,
+      wrapMessageText(consolePanel.label, cols - 4).slice(0, page).map(({text, offset}) => h(Text, {key: offset, color: theme.warning}, text)));
+  } else if (consolePanel?.kind === 'results') {
+    const {index, items} = consolePanel;
+    const start = Math.min(Math.max(0, index - page + 1), Math.max(0, items.length - page));
+    overlay = panel(theme, consolePanel.title, true, cols, panelHeight, items.slice(start, start + page).map((item, row) => {
+      const current = start + row === index;
+      return h(Text, {key: item.id, color: current ? theme.accent : theme.text, backgroundColor: current ? theme.selection : undefined,
+        bold: current, wrap: 'truncate-end'}, `${current ? '›' : ' '} ${line(item.title)}`);
+    }), {badge: String(items.length)});
+  }
+
   return h(ThemeContext.Provider, {value: theme}, h(Box, {width: cols, flexDirection: 'column', backgroundColor: theme.background},
-    h(Header, {connection, demo, cols}),
-    h(FolderBar, {folders: folders.map(item => ({...item, title: line(item.title)})), activeIndex: activeFolderIndex, cols}),
-    h(Box, null,
-      (wide || mode === 'chats') && panel(theme, `${line(folder.title)}${count}`, mode === 'chats', chatWidth, panelHeight, listContent),
-      showHistory && panel(theme, panelTitle,
-        !browsingChats, messageWidth, panelHeight, content, emojiOpen ? '' : typing || presence, Boolean(typing))),
+    h(FolderBar, {folders: tabs.map(item => ({...item, title: line(item.title)})), activeIndex: activeFolderIndex, cols}),
+    overlay ?? h(Box, {gap: 1},
+      (splitBro || !broFocused && (wide || browsingChats)) && panel(theme, folderId === inboxId ? folder.title : 'Chat', browsingChats,
+        chatWidth, panelHeight, listContent, {badge: count, accent: theme.text}),
+      broFocused && splitBro && passivePanel,
+      showHistory && activePanel,
+      !broFocused && splitBro && passivePanel),
     editing && h(Box, {paddingX: 1}, h(Text, {wrap: 'truncate-start'}, h(Text, {color: theme.accent, bold: true}, `❯ ${input}  `),
       h(Text, {color: theme.text}, line(value)), mode === 'compose' || mode === 'attach' ? h(Text, {color: theme.secondary}, '▏') : '')),
-    h(StatusBar, {cols}, status),
+    h(CommandBar, {consolePanel, cols, status, broAvailable: Boolean(broChat), broFocused}),
     footer.length > 0 && h(Footer, {lines: footer}),
+    h(StatusBar, {cols, connection, demo}),
   ));
 }

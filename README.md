@@ -72,6 +72,9 @@ TDLib uses that key to encrypt the local database. Photos and audio downloaded f
 | --- | --- |
 | `←` `→` or `Tab` | Switch folders from the chat list. |
 | `↑` `↓` and `Enter` | Select a chat or message. On a message, `Enter` opens its text, photo, sticker or audio. |
+| `:` / `?` | Open the console or the shortcut legend. In the console `Tab` completes, `↑` `↓` recall commands, and `Esc` closes it. |
+| `Ctrl+B` | Switch to Agent Bro or return to the previous view. |
+| `Space` | Play or stop the selected audio. `Enter` works too. |
 | `Page Up` / `Page Down` | Scroll one page. Scroll up in a conversation to load older history. Press `+` in the chat list to load more when available. |
 | `i` then `Enter` | Compose and send a text message. |
 | `Ctrl+E` | Open the emoji picker in a chat or draft. Choose with the arrows, add with `Enter`, and close with `Esc`. |
@@ -80,15 +83,29 @@ TDLib uses that key to encrypt the local database. Photos and audio downloaded f
 | `o` on a photo | Open the photo in Quick Look on macOS. In the Windows viewer, press `1` for 100%, `F` to fit, or `Backspace` to return. |
 | `l` on a message | List web links in the selected message. Choose with the arrows and open with `Enter`. Windows Terminal also supports Ctrl+click. |
 | `r` / `n` / `s` | Refresh, toggle notification sounds, or open settings. |
-| `Backspace` / `Esc` | Go back or exit. In a text field, Backspace deletes the last character before going back. |
+| `Backspace` / `Esc` | Go back. In the chat list, `Esc` exits Termigram. In a text field, Backspace deletes the last character. |
 
-- **Chats and read state.** Folders, pinned chats and archive order come from Telegram. When the chat is in focus, Termigram reports reads up to the last visible message. Outgoing messages show `…` while queued, `!` on failure, `✓` when sent and `✓✓` when Telegram reports them as read. The header shows available presence and typing status. Telegram also receives your typing activity from the composer.
-- **Photos.** Open a photo with `Enter` to preview it in the terminal. On macOS, the terminal preview uses ANSI blocks. Choose **Anteprima rapida** in settings to open Quick Look directly. On Windows Terminal, Termigram uses Sixel when available. You can attach JPEG, PNG and WebP up to 10 MB. Clipboard screenshots are sent as PNG files. Spoiler and self-destructing photos stay closed.
-- **Stickers.** Termigram shows a small image in the chat and opens a larger preview with `Enter`. Animated and video stickers use a still thumbnail when Telegram supplies one. If the image is unavailable, the message shows the sticker label and any associated emoji.
-- **Audio.** Select a voice note (**Vocale**) or audio file (**Audio**) and press `Enter` to play it. Press `Enter` again on the same message to stop. If playback is unavailable, check `ffplay -version` in the same terminal.
+- **Chats and read state.** 📌 identifies pinned chats. The number beside a chat is its unread message count. The connection status appears below the Termigram wordmark. When the chat is in focus, Termigram reports reads up to the last visible message. Outgoing messages show `…` while queued, `!` on failure, `✓` when sent and `✓✓` when Telegram reports them as read. The header shows presence and animated typing status when available. Telegram also receives your typing activity from the composer.
+- **Agent Bro.** In adaptive layout, a terminal at least 92 columns wide shows a recognized **Agent Bro** private chat in the right pane. `Ctrl+B` or `:bro` switches keyboard focus to it, including in narrow terminals. Open a chat and use `:bro qui` to assign it to the pane. `:bro auto` restores detection by name.
+- **Photos and stickers.** Available thumbnails appear in the conversation. Press `Enter` to enlarge them. On Windows Terminal, the viewer uses Sixel when available. Spoiler and self-destructing photos stay closed. You can attach JPEG, PNG and WebP up to 10 MB. Clipboard screenshots are sent as PNG files.
+- **Other content.** Videos, GIFs and video messages show a still thumbnail when supplied by Telegram. Animated stickers use a still thumbnail. Documents show their names and sizes when available. Polls show their question and options.
+- **Audio.** Select a voice note (**Vocale**) or audio file (**Audio**) and press `Space` or `Enter` to play or stop it. The icon changes from `▶` to `■` during playback. If playback is unavailable, check `ffplay -version` in the same terminal.
 - **Notifications.** A new message in another chat can show a notice in the status bar. Leave Termigram open for notifications in the background. Sound follows Telegram’s notification settings and Termigram’s sound toggle.
 - **Settings.** Press `s` to change the color palette, layout, image viewer, sounds, and configurable shortcuts. Save with `Ctrl+S` or **Salva impostazioni**. On macOS, set the font in your terminal settings. The **Matrix** palette uses a dark green theme.
 - **Windows Terminal profile.** Run `termigram.cmd --terminal` to apply the saved font size in a dedicated **Termigram CLI** profile. Use `termigram.cmd --focus` for a dedicated focus-mode window. [Windows Terminal font settings](https://learn.microsoft.com/windows/terminal/customize-settings/profile-appearance#font-size) · [Focus mode](https://learn.microsoft.com/windows/terminal/tips-and-tricks#focus-mode)
+
+### Console commands
+
+| Command | Action |
+| --- | --- |
+| `:inbox` / `:inbox tutte` | Open one list of unread chats or all chats, including the archive. |
+| `:leggi` | Mark the selected chat as read. |
+| `:leggi cartella` / `:leggi tutti` | Mark a folder or all folders as read after confirming. |
+| `:chat Studio` | Find and open a chat already known to Telegram. |
+| `:cartella` / `:cartella Lavoro` / `:archivio` | Choose a folder by list or name, or open the archive. |
+| `:bro` / `:bro qui` / `:bro auto` | Open Agent Bro, assign the current chat, or restore automatic detection. |
+| `:ultimo` / `:aggiorna` | Jump to the newest message or refresh the view. |
+| `:impostazioni` / `:help` / `:q` | Open settings, show the legend, or quit. |
 
 ## Development
 

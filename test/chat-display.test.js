@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import stringWidth from 'string-width';
-import {conversationViewport, inlineAuthor, layoutConversation, presenceLabel, scrollConversation, showChatAuthors, wrapMessageText} from '../src/chat-display.js';
+import {bubbleContentWidth, conversationViewport, inlineAuthor, layoutConversation, presenceLabel, scrollConversation, showChatAuthors, wrapMessageText} from '../src/chat-display.js';
 import {extractLinks, linkedSegments} from '../src/links.js';
+import {thumbnailRequest, visualContent} from '../src/message-media.js';
 
 test('mostra il mittente nei gruppi quando cambia, distinguendo identità con lo stesso nome', () => {
   const user = {author: 'Alex', sender: {_: 'messageSenderUser', user_id: 2}};
@@ -32,36 +33,53 @@ test('manda a capo le parole e conserva paragrafi, emoji e link delle didascalie
   assert.deepEqual(wrapMessageText('Foto dal mare', 10).map(row => row.text), ['Foto dal ', 'mare']);
   const url = 'https://example.org/album/ostia';
   const text = `Foto 👩🏽‍💻\r\n\r\n${url}`;
-  const message = {id: 1, date: 1, text, photo: {}, links: extractLinks(text)};
+  const message = {id: 1, date: 1, text, type: 'messagePhoto', media: {label: 'Foto', preview: {file: {id: 7}}}, links: extractLinks(text)};
   const clock = new Intl.DateTimeFormat('it-IT', {hour: '2-digit', minute: '2-digit'});
-  const [bubble] = layoutConversation([message], 19, {clock});
+  const {key} = thumbnailRequest(message, bubbleContentWidth(19));
+  const [bubble] = layoutConversation([message], 19, {clock, thumbnailFrames: new Map([[key, ['▀▀']]])});
   const body = bubble.rows.filter(row => 'text' in row);
-  assert.equal(body.slice(0, 2).map(row => row.text).join(''), '[Foto] Foto 👩🏽‍💻');
-  assert.equal(body[2].text, '');
-  assert.equal(body.slice(3).map(row => row.text).join(''), url);
+  assert.equal(bubble.rows[0].image, '▀▀');
+  assert.equal(body[0].text, 'Foto 👩🏽‍💻');
+  assert.equal(body[1].text, '');
+  assert.equal(body.slice(2).map(row => row.text).join(''), url);
   for (const row of body) assert.ok(stringWidth(row.text) <= bubble.width - 2);
-  for (const row of body.slice(3)) {
+  for (const row of body.slice(2)) {
     assert.deepEqual(linkedSegments(row.text, message.links, row.offset), [
       {text: `\x1b]8;;${url}\x07${row.text}\x1b]8;;\x07`, link: true},
     ]);
   }
 });
 
-test('mostra etichetta, miniatura dello sticker e orario nella stessa bolla', () => {
+test('mostra la miniatura e l’orario dello sticker o un’etichetta quando manca l’immagine', () => {
   const clock = new Intl.DateTimeFormat('it-IT', {hour: '2-digit', minute: '2-digit'});
   const messages = [
     {id: 2, date: 2, type: 'messageSticker', sticker: {label: 'Sticker', emoji: '🙂', preview: {id: 42}}},
     {id: 1, date: 1, type: 'messageSticker', sticker: {label: 'Sticker video', emoji: '🎞️'}},
   ];
   const row = `\x1b[38;2;255;199;64m${'▀'.repeat(12)}\x1b[0m`;
-  const [unavailable, sticker] = layoutConversation(messages, 30, {clock, stickerFrames: new Map([[42, [row]]])});
+  const {key} = thumbnailRequest(messages[0], bubbleContentWidth(30));
+  const [unavailable, sticker] = layoutConversation(messages, 30, {clock, thumbnailFrames: new Map([[key, [row]]])});
 
-  assert.equal(unavailable.rows[0].text, '[Sticker video] 🎞️');
+  assert.equal(unavailable.rows[0].text, 'Sticker video 🎞️');
   assert.equal(unavailable.rows.length, 2);
-  assert.equal(sticker.rows[0].text, '[Sticker] 🙂');
-  assert.equal(sticker.rows[1].image, row);
-  assert.ok(sticker.rows[2].time);
+  assert.equal(sticker.rows[0].image, row);
+  assert.ok(sticker.rows[1].time);
   assert.equal(sticker.width, 14);
+});
+
+test('sceglie una miniatura piccola, protegge gli spoiler e identifica gli altri media', () => {
+  const local = {can_be_downloaded: true};
+  const thumb = {id: 2, size: 12_000, local};
+  const original = {id: 3, size: 850_000, local};
+  const photo = {_: 'messagePhoto', photo: {sizes: [{photo: thumb}, {photo: original}]}};
+  assert.deepEqual(visualContent(photo, false), {photo: original, media: {label: 'Foto', preview: {file: thumb}}});
+  assert.deepEqual(visualContent({...photo, has_spoiler: true}, false), {media: {label: 'Foto con spoiler'}});
+  assert.equal(visualContent(photo, true).media.preview, undefined);
+
+  const video = {_: 'messageVideo', video: {duration: 67, file_name: 'mare.mp4', minithumbnail: {data: 'YWJj'}}};
+  assert.deepEqual(visualContent(video, false).media, {label: 'Video · 1:07 · mare.mp4', preview: {data: 'YWJj', file: undefined}});
+  assert.equal(visualContent({_: 'messageDocument', document: {file_name: 'mappa.pdf', document: {size: 72_000}}}, false).media.label,
+    'File · mappa.pdf · 72 KB');
 });
 
 test('fa scorrere una bolla più alta della finestra e raggiunge i messaggi precedenti', () => {

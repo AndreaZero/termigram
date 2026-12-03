@@ -77,3 +77,49 @@ test('identifica Messaggi salvati dall’utente della chat privata', () => {
   assert.equal(lists.privateUserId(11), undefined);
   assert.equal(lists.privateUserId(22), 22);
 });
+
+test('l’inbox carica anche archivio e cartelle filtrate, deduplica e mantiene le chat marcate manualmente', async () => {
+  const calls = new Map();
+  const lists = createChatLists({async invoke({chat_list}) {
+    const key = chat_list._;
+    const attempts = (calls.get(key) ?? 0) + 1;
+    calls.set(key, attempts);
+    if (key === 'chatListFolder' && attempts === 1) return;
+    if (key === 'chatListFolder' && attempts === 2) {
+      const unread = newChat(30, [position(work, '10')]);
+      unread.chat.unread_count = 1;
+      unread.chat.last_message = {date: 55};
+      lists.apply(unread);
+      return;
+    }
+    throw Object.assign(new Error('fine lista'), {code: 404});
+  }});
+  lists.apply(folderUpdate([workFolder]));
+  const duplicate = newChat(10, [position(main, '10'), position(work, '100', true)]);
+  duplicate.chat.unread_count = 4;
+  duplicate.chat.last_message = {date: 48};
+  lists.apply(duplicate);
+  lists.apply(newChat(20, [position(archive, '20')]));
+  lists.apply({_: 'updateChatIsMarkedAsUnread', chat_id: 20, is_marked_as_unread: true});
+
+  const {items} = await lists.loadInbox(true);
+  assert.deepEqual(items.map(chat => chat.id), [30, 10, 20]);
+  assert.equal(items[1].pinned, true);
+  assert.equal(calls.get('chatListFolder'), 3);
+  assert.equal(calls.get('chatListArchive'), 1);
+  lists.apply({_: 'updateChatIsMarkedAsUnread', chat_id: 20, is_marked_as_unread: false});
+  assert.deepEqual(lists.inboxSnapshot(true).items.map(chat => chat.id), [30, 10]);
+});
+
+test('Agent Bro automatico usa un solo nome privato e l’assegnazione manuale conserva l’identità', () => {
+  const lists = createChatLists({});
+  const update = (id, type) => lists.apply({_: 'updateNewChat', chat: {id, title: 'Agent Bro', unread_count: 0, positions: [], type}});
+  update(15, {_: 'chatTypeBasicGroup'});
+  assert.equal(lists.agentBro(), undefined);
+  update(11, {_: 'chatTypePrivate', user_id: 11});
+  assert.equal(lists.agentBro().id, 11);
+  update(12, {_: 'chatTypePrivate', user_id: 12});
+  assert.equal(lists.agentBro(), undefined);
+  lists.apply({_: 'updateChatTitle', chat_id: 11, title: 'Bro personale'});
+  assert.equal(lists.agentBro(11).title, 'Bro personale');
+});

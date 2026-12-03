@@ -1,11 +1,4 @@
-import {maxPhotoBytes} from './images.js';
-
-const thumbnailFormats = new Set(['thumbnailFormatWebp', 'thumbnailFormatJpeg', 'thumbnailFormatPng']);
-
-function availableImage(file) {
-  return file?.local && (file.local.can_be_downloaded || file.local.is_downloading_completed)
-    && (file.size || file.expected_size) <= maxPhotoBytes ? file : undefined;
-}
+import {availableImage, thumbnailFile} from './images.js';
 
 export function stickerContent(content, selfDestruct) {
   if (content._ !== 'messageSticker') return;
@@ -15,6 +8,6 @@ export function stickerContent(content, selfDestruct) {
   const type = format?._;
   const label = type === 'stickerFormatTgs' ? 'Sticker animato' : type === 'stickerFormatWebm' ? 'Sticker video' : 'Sticker';
   const original = type === 'stickerFormatWebp' ? availableImage(sticker) : undefined;
-  const preview = thumbnailFormats.has(thumbnail?.format?._) ? availableImage(thumbnail.file) : undefined;
+  const preview = thumbnailFile(thumbnail);
   return {label, emoji, original, preview: preview ?? original};
 }

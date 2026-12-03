@@ -3,8 +3,8 @@ import debug from 'debug';
 import tdl from 'tdl';
 import prebuilt from 'prebuilt-tdlib';
 import {ask} from './profile.js';
-import {imageBytes, localPhoto, maxPhotoBytes} from './images.js';
-import {createChatLists} from './chat-lists.js';
+import {imageBytes, localPhoto, maxPhotoBytes, maxThumbnailBytes} from './images.js';
+import {chatName, createChatLists} from './chat-lists.js';
 import {createClipboardUpload} from './clipboard-upload.js';
 import {createMessageAlerts} from './notifications.js';
 import {extractLinks} from './links.js';
@@ -14,6 +14,7 @@ import {showChatAuthors} from './chat-display.js';
 import {createChatTyping} from './chat-typing.js';
 import {audioContent} from './audio.js';
 import {stickerContent} from './stickers.js';
+import {visualContent} from './message-media.js';
 
 // TDLib requests and updates can contain credentials and private messages.
 if (process.env.DEBUG) debug.enable(`${process.env.DEBUG},-tdl,-tdl:*`);
@@ -23,25 +24,13 @@ export function tdlibVersion() {
   return tdl.execute({_: 'getOption', name: 'version'}).value;
 }
 
-function photoOf(content, selfDestruct) {
-  if (selfDestruct || content.is_secret || content.has_spoiler) return undefined;
-  if (content._ === 'messagePhoto') {
-    return [...content.photo.sizes].reverse().find(({photo}) =>
-      (photo.size || photo.expected_size) <= maxPhotoBytes &&
-      (photo.local.can_be_downloaded || photo.local.is_downloading_completed))?.photo;
-  }
-  if (content._ === 'messageDocument' && (/^image\/(jpeg|png|webp)$/i.test(content.document.mime_type)
-    || /\.(jpe?g|png|webp)$/i.test(content.document.file_name))) {
-    return content.document.document;
-  }
-}
-
 function messageContent(content, selfDestruct) {
   const formatted = content.text ?? content.caption;
-  const text = formatted?.text ?? (content._ === 'messageAnimatedEmoji' ? content.emoji ?? '' : '');
+  const text = content._ === 'messageCustomServiceAction' ? content.text ?? '' : formatted?.text
+    ?? (content._ === 'messageAnimatedEmoji' ? content.emoji ?? '' : '');
   const audio = audioContent(content, selfDestruct);
-  return {text, links: extractLinks(text, formatted?.entities), photo: audio ? undefined : photoOf(content, selfDestruct),
-    audio, sticker: stickerContent(content, selfDestruct), type: content._};
+  return {text, links: extractLinks(text, formatted?.entities), photo: undefined, media: undefined,
+    ...(audio ? {} : visualContent(content, selfDestruct)), audio, sticker: stickerContent(content, selfDestruct), type: content._};
 }
 
 function normalizeMessage(message) {
@@ -173,13 +162,13 @@ export async function openTelegram(profile) {
     lists.setSelfUser(selfId);
   }
 
-  async function withDownloadedFile(file, use, {maxBytes = 0, signal} = {}) {
+  async function withDownloadedFile(file, use, {maxBytes = 0, priority = 16, signal} = {}) {
     signal?.throwIfAborted();
     const cancel = () => { void client.invoke({_: 'cancelDownloadFile', file_id: file.id}).catch(() => {}); };
     signal?.addEventListener('abort', cancel, {once: true});
     let copy;
     try {
-      copy = await client.invoke({_: 'downloadFile', file_id: file.id, priority: 16,
+      copy = await client.invoke({_: 'downloadFile', file_id: file.id, priority,
         limit: maxBytes ? maxBytes + 1 : 0, synchronous: true});
     } finally {
       signal?.removeEventListener('abort', cancel);
@@ -200,10 +189,48 @@ export async function openTelegram(profile) {
     }
   }
 
+  async function image(file, {inline = false} = {}) {
+    const maxBytes = inline ? maxThumbnailBytes : maxPhotoBytes;
+    if ((file.size || file.expected_size) > maxBytes) throw new Error('Immagine troppo grande per l’anteprima.');
+    const pending = imageDownloads.get(file.id);
+    if (pending) {
+      try { return await pending.result; }
+      catch (error) {
+        if (inline || !pending.inline) throw error;
+        return image(file);
+      }
+    }
+    const result = withDownloadedFile(file, imageBytes, {maxBytes, priority: inline ? 4 : 16})
+      .finally(() => imageDownloads.delete(file.id));
+    imageDownloads.set(file.id, {inline, result});
+    return result;
+  }
+
+  async function findChats(query) {
+    const {chat_ids} = await client.invoke({_: 'searchChats', query, limit: 50});
+    const found = chat_ids.map(lists.get).filter(Boolean);
+    // TDLib indexes Saved Messages under the account name.
+    if (selfId && 'messaggi salvati'.includes(chatName(query))) {
+      const saved = lists.inboxSnapshot(false).items.find(chat => chat.type?._ === 'chatTypePrivate' && chat.type.user_id === selfId);
+      if (saved && !found.some(chat => chat.id === saved.id)) found.unshift(saved);
+    }
+    return found;
+  }
+
   return {
     folders: lists.folders,
     chats: lists.load,
     chatSnapshot: lists.snapshot,
+    loadInbox: lists.loadInbox,
+    inboxSnapshot: lists.inboxSnapshot,
+    findChats,
+    chat: lists.get,
+    agentBro: lists.agentBro,
+    async resolveAgentBro(chatId) {
+      if (chatId != null) await client.invoke({_: 'getChat', chat_id: chatId});
+      else await findChats('Agent Bro');
+      return lists.agentBro(chatId);
+    },
     connection: () => connection,
     notificationsReady,
     openChat(chatId) { openChatId = chatId; return reading.open(chatId); },
@@ -215,6 +242,18 @@ export async function openTelegram(profile) {
       await client.invoke({_: 'sendChatAction', chat_id: chatId, action: composing ? {_: 'chatActionTyping'} : null});
     },
     readChat: reading.read,
+    async markChatRead(chatId) {
+      const chat = await client.invoke({_: 'getChat', chat_id: chatId});
+      await reading.read(chatId, chat.last_message?.id);
+      if (chat.is_marked_as_unread) {
+        await client.invoke({_: 'toggleChatIsMarkedAsUnread', chat_id: chatId, is_marked_as_unread: false});
+      }
+    },
+    async readFolder(folderId) {
+      const chatList = lists.folders().find(folder => folder.id === folderId)?.chatList;
+      if (!chatList) throw new Error('Cartella non disponibile.');
+      await client.invoke({_: 'readChatList', chat_list: chatList});
+    },
     readInbox: lists.readInbox,
     readOutbox: lists.readOutbox,
     async messages(chatId, {before, onFirstPage, signal} = {}) {
@@ -242,16 +281,7 @@ export async function openTelegram(profile) {
       return client.invoke({_: 'sendMessage', chat_id: chatId, input_message_content: content});
     },
     sendClipboardPhoto: clipboard.send,
-    async image(file) {
-      if ((file.size || file.expected_size) > maxPhotoBytes) throw new Error('Anteprima disponibile fino a 10 MB.');
-      // The inline sticker preview and the viewer can request the same TDLib file.
-      if (!imageDownloads.has(file.id)) {
-        const download = withDownloadedFile(file, imageBytes, {maxBytes: maxPhotoBytes})
-          .finally(() => imageDownloads.delete(file.id));
-        imageDownloads.set(file.id, download);
-      }
-      return imageDownloads.get(file.id);
-    },
+    image,
     async audio(chatId, message, play, signal) {
       await withDownloadedFile(message.audio.file, play, {signal});
       if (message.type === 'messageVoiceNote' && !message.outgoing && !signal.aborted) {

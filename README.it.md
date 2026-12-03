@@ -72,6 +72,9 @@ TDLib usa la chiave per cifrare il database locale. Foto e audio scaricati per l
 | --- | --- |
 | `←` `→` o `Tab` | Cambia cartella dalla lista delle chat. |
 | `↑` `↓` e `Invio` | Seleziona una chat o un messaggio. Su un messaggio, `Invio` apre il testo, la foto, lo sticker o l’audio. |
+| `:` / `?` | Apri la console o la legenda. Nella console `Tab` completa, `↑` `↓` richiamano i comandi e `Esc` chiude. |
+| `Ctrl+B` | Passa ad Agent Bro o torna alla vista precedente. |
+| `Spazio` | Riproduci o ferma l’audio selezionato. Funziona anche `Invio`. |
 | `PgSu` / `PgGiù` | Scorri di una pagina. Risali in chat per caricare i messaggi precedenti. Premi `+` nella lista per caricare altre chat, se disponibili. |
 | `i` poi `Invio` | Scrivi e invia un messaggio di testo. |
 | `Ctrl+E` | Apri il selettore emoji nella chat o nella bozza. Scegli con le frecce, aggiungi con `Invio` e chiudi con `Esc`. |
@@ -80,15 +83,29 @@ TDLib usa la chiave per cifrare il database locale. Foto e audio scaricati per l
 | `o` su una foto | Apri la foto in Anteprima rapida su macOS. Su Windows, premi `1` nel visualizzatore per il 100%, `F` per adattare la foto o `Backspace` per tornare indietro. |
 | `l` su un messaggio | Mostra i link web del messaggio selezionato. Scegli con le frecce e apri con `Invio`. Windows Terminal supporta anche Ctrl+clic. |
 | `r` / `n` / `s` | Aggiorna, cambia lo stato del suono o apri le impostazioni. |
-| `Backspace` / `Esc` | Torna indietro o esci. Nei campi di testo Backspace cancella l’ultimo carattere prima di tornare indietro. |
+| `Backspace` / `Esc` | Torna indietro. Dalla lista, `Esc` chiude Termigram. Nei campi di testo Backspace cancella l’ultimo carattere. |
 
-- **Chat e letture.** Cartelle, chat fissate e archivio seguono l’ordine di Telegram. Quando la chat è in primo piano, Termigram segnala la lettura fino all’ultimo messaggio visibile. I messaggi in uscita mostrano `…` in coda, `!` in caso di errore, `✓` dopo l’invio e `✓✓` quando Telegram li segnala come letti. Nell’intestazione vedi lo stato del contatto e l’indicatore «Sta scrivendo…» quando disponibili. Anche Telegram riceve il segnale quando scrivi.
-- **Foto.** Premi `Invio` su una foto per l’anteprima nel terminale. Su macOS l’anteprima interna usa blocchi ANSI. Puoi scegliere **Anteprima rapida** nelle impostazioni per aprire direttamente la finestra di sistema. Su Windows Terminal, Termigram usa Sixel se disponibile. Puoi allegare JPEG, PNG e WebP fino a 10 MB. Gli screenshot dagli appunti vengono inviati come file PNG. Le foto con spoiler o autodistruzione restano chiuse.
-- **Sticker.** Termigram mostra una miniatura nella chat. Premi `Invio` per ingrandirla. Gli sticker animati e video appaiono come immagini fisse quando Telegram fornisce una miniatura. Se l’immagine non è disponibile, restano l’etichetta e l’eventuale emoji associata.
-- **Audio.** Seleziona **Vocale** o **Audio** e premi `Invio` per ascoltare. Premi ancora `Invio` sullo stesso messaggio per fermare la riproduzione. Se l’audio non parte, verifica `ffplay -version` nello stesso terminale.
+- **Chat e letture.** Il simbolo 📌 indica le chat fissate. Il numero accanto al titolo indica i messaggi non letti. Lo stato della connessione compare sotto la scritta Termigram. Quando una chat è in primo piano, Termigram segnala la lettura fino all’ultimo messaggio visibile. I messaggi in uscita mostrano `…` in coda, `!` in caso di errore, `✓` dopo l’invio e `✓✓` quando Telegram li segnala come letti. Nell’intestazione vedi lo stato del contatto e l’indicatore animato «Sta scrivendo…» quando disponibili. Anche Telegram riceve il segnale quando scrivi.
+- **Agent Bro.** Nel layout adattivo, una finestra di almeno 92 colonne mostra la chat privata **Agent Bro** a destra, se Termigram la riconosce. `Ctrl+B` o `:bro` le dà il controllo della tastiera anche in una finestra più stretta. Puoi aprire la chat desiderata e usare `:bro qui` per assegnarla al pannello. `:bro auto` ripristina il rilevamento per nome.
+- **Foto e sticker.** Le miniature disponibili appaiono direttamente nelle bolle. Premi `Invio` per ingrandire. Su Windows Terminal il visualizzatore usa Sixel, quando disponibile. Le foto con spoiler o autodistruzione restano chiuse. Puoi allegare JPEG, PNG e WebP fino a 10 MB. Gli screenshot dagli appunti vengono inviati come PNG.
+- **Altri contenuti.** Video, GIF e videomessaggi mostrano un fotogramma quando Telegram lo fornisce. Gli sticker animati usano una miniatura fissa. I documenti mostrano nome e dimensione quando disponibili. Per i sondaggi compaiono la domanda e le opzioni.
+- **Audio.** Seleziona **Vocale** o **Audio** e premi `Spazio` o `Invio` per avviare o fermare. Durante l’ascolto il simbolo `▶` diventa `■`. Se l’audio non parte, verifica `ffplay -version` nello stesso terminale.
 - **Notifiche.** Un nuovo messaggio in un’altra chat può comparire nella barra di stato. Lascia Termigram aperto per ricevere le notifiche anche in secondo piano. Il suono segue le impostazioni di Telegram e l’interruttore di Termigram.
 - **Impostazioni.** Premi `s` per cambiare palette, layout, visualizzatore, suoni e scorciatoie configurabili. Salva con `Ctrl+S` o **Salva impostazioni**. Su macOS regola il font dalle impostazioni del terminale. La palette **Matrix** usa un tema verde scuro.
 - **Profilo Windows Terminal.** Esegui `termigram.cmd --terminal` per usare la misura del font salvata nel profilo **Termigram CLI**. Usa `termigram.cmd --focus` per una finestra dedicata in modalità Focus. [Impostazioni del font](https://learn.microsoft.com/windows/terminal/customize-settings/profile-appearance#font-size) · [Modalità Focus](https://learn.microsoft.com/windows/terminal/tips-and-tricks#focus-mode)
+
+### Console
+
+| Comando | Azione |
+| --- | --- |
+| `:inbox` / `:inbox tutte` | Apre una lista unica di chat non lette o di tutte le chat, archivio incluso. |
+| `:leggi` | Segna come letta la chat selezionata. |
+| `:leggi cartella` / `:leggi tutti` | Segna come lette le chat della cartella o di tutte le cartelle. Termigram chiede conferma. |
+| `:chat Studio` | Cerca e apre una chat già conosciuta da Telegram. |
+| `:cartella` / `:cartella Lavoro` / `:archivio` | Sceglie una cartella, anche per nome, oppure apre l’archivio. |
+| `:bro` / `:bro qui` / `:bro auto` | Apre Agent Bro, assegna la chat corrente o ripristina il rilevamento automatico. |
+| `:ultimo` / `:aggiorna` | Va al messaggio più recente o ricarica la vista. |
+| `:impostazioni` / `:help` / `:q` | Apre le impostazioni, mostra la legenda o esce. |
 
 ## Sviluppo
 

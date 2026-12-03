@@ -61,8 +61,7 @@ $window.WindowStartupLocation = 'CenterScreen'
 $window.Content = $image
 $window.Add_PreviewKeyDown({
   param($sender, $event)
-  if ($event.Key -eq 'Escape') { $window.Tag = 'exit'; $window.Close(); return }
-  if ($event.Key -eq 'Back') { $window.Close(); return }
+  if ($event.Key -in @('Escape', 'Back')) { $window.Close(); return }
   if ($event.Key -in @('D1', 'NumPad1') -and $window.Content -eq $image) {
     $window.Content = $null
     $scale = [Windows.Media.VisualTreeHelper]::GetDpi($window)
@@ -81,7 +80,6 @@ $window.Add_PreviewKeyDown({
   }
 })
 [void]$application.Run($window)
-if ($window.Tag -eq 'exit') { 'exit' }
 `;
 
 function windowsImageHelper(script, {data, timeout, signal, errorMessage}) {
@@ -111,6 +109,5 @@ export async function readWindowsClipboard() {
 export async function showWindowsImage(input, {signal} = {}) {
   const data = await previewPng(input);
   signal?.throwIfAborted();
-  const result = await windowsImageHelper(viewerScript, {data, signal, errorMessage: 'Non riesco ad aprire il visualizzatore di Windows.'});
-  return result.trim() === 'exit';
+  await windowsImageHelper(viewerScript, {data, signal, errorMessage: 'Non riesco ad aprire il visualizzatore di Windows.'});
 }

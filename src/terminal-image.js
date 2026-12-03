@@ -5,8 +5,8 @@ const csi = '\x1b[';
 const position = (row, col) => `${csi}${row};${col}H`;
 
 function imageNavigation(key) {
-  if (key === '\x1b' || key === '\x03') return 'exit';
-  if (key === '\x08' || key === '\x7f') return 'closed';
+  if (key === '\x03') return 'exit';
+  if (key === '\x1b' || key === '\x08' || key === '\x7f') return 'closed';
 }
 
 function readCapabilities(stdin, stdout) {
@@ -33,7 +33,7 @@ function readCapabilities(stdin, stdout) {
   });
 }
 
-export async function terminalImage(input, {stdin, stdout, originalKey = 'o', accent = '#56e6bb', stickerLabel}) {
+export async function terminalImage(input, {stdin, stdout, originalKey = 'o', accent = '#56e6bb', label}) {
   if (!stdin.isTTY || !stdout.isTTY || !stdin.setRawMode) return 'unsupported';
   stdin.setRawMode(true);
   let screen = false;
@@ -74,9 +74,9 @@ export async function terminalImage(input, {stdin, stdout, originalKey = 'o', ac
         const col = Math.max(2, Math.floor((cols - info.width / metrics.cellWidth) / 2));
         const image = sixel.image2sixel(data, info.width, info.height);
         const rgb = accent.slice(1).match(/../g).map(component => parseInt(component, 16)).join(';');
-        const window = stickerLabel ? 'Finestra' : cols >= 45 ? 'Originale 100%' : '100%';
-        const shortcuts = cols >= 45 ? `${originalKey} ${window}   ⌫ Messaggi   Esc Esci` : `${originalKey} ${window}  ⌫  Esc`;
-        stdout.write(`${csi}2J${position(1, 2)}${csi}1;38;2;${rgb}m❯ termigram${csi}0m  /  ${stickerLabel ?? 'foto'}${position(3, col)}${image}`
+        const window = label ? 'Finestra' : cols >= 45 ? 'Originale 100%' : '100%';
+        const shortcuts = cols >= 45 ? `${originalKey} ${window}   ⌫ / Esc  Messaggi` : `${originalKey} ${window}  ⌫  Esc`;
+        stdout.write(`${csi}2J${position(1, 2)}${csi}1;38;2;${rgb}m❯ ${label ?? 'Foto'}${csi}0m${position(3, col)}${image}`
           + `${position(Math.max(4, rows - 1), 2)}${shortcuts}`);
       };
       const repaint = () => { void draw().catch(error => finish(undefined, error)); };

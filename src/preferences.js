@@ -21,6 +21,7 @@ export const shortcutLabels = {
 
 export const defaults = Object.freeze({
   palette: 'mint', outgoingColor: 'theme', layout: 'auto', viewer: 'auto', sound: true, showSeconds: false, fontSize: '12', showLegend: true,
+  agentBroChatId: null,
   keys: Object.freeze({compose: 'i', attach: 'a', links: 'l', original: 'o', refresh: 'r', sound: 'n'}),
 });
 
@@ -41,6 +42,7 @@ export function resolvePreferences(value) {
     showSeconds: typeof value?.showSeconds === 'boolean' ? value.showSeconds : defaults.showSeconds,
     fontSize: listed(fontSizes, value?.fontSize) ? value.fontSize : defaults.fontSize,
     showLegend: typeof value?.showLegend === 'boolean' ? value.showLegend : defaults.showLegend,
+    agentBroChatId: Number.isSafeInteger(value?.agentBroChatId) && value.agentBroChatId !== 0 ? value.agentBroChatId : null,
     keys: new Set(Object.values(keys)).size === Object.keys(keys).length ? keys : {...defaults.keys},
   };
 }

@@ -56,7 +56,7 @@ async function main() {
       service = await openTelegram(profile);
     }
     await render(createElement(App, {service, demo, initialPreferences: preferences, storePreferences}),
-      {patchConsole: false, alternateScreen: true}).waitUntilExit();
+      {patchConsole: false, alternateScreen: true, incrementalRendering: true}).waitUntilExit();
   } finally {
     try { await service?.close(); }
     finally { await releaseProfile?.(); }

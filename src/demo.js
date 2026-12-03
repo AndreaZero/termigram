@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {localPhoto} from './images.js';
 import {extractLinks} from './links.js';
 import {historyLimit} from './message-history.js';
+import {chatName, isUnread} from './chat-lists.js';
 
 function demoStickerImage() {
   const size = 128;
@@ -28,7 +29,8 @@ export function createDemo() {
     {id: 2, title: 'Studio', unread: 2, type: {_: 'chatTypePrivate', user_id: 2}},
     {id: 3, title: 'Appunti', unread: 0},
     {id: 4, title: 'Andrea e Marco', unread: 1, type: {_: 'chatTypeBasicGroup'}},
-    {id: 5, title: 'Progetti 2025', unread: 0, type: {_: 'chatTypeSupergroup', is_channel: true}},
+    {id: 5, title: 'Progetti 2025', unread: 1, type: {_: 'chatTypeSupergroup', is_channel: true}},
+    {id: 6, title: 'Agent Bro', unread: 0, type: {_: 'chatTypePrivate', user_id: 6}},
   ];
   const folders = [
     {id: 'all', title: 'Tutte'},
@@ -37,16 +39,18 @@ export function createDemo() {
     {id: 'folder:3', title: 'Da leggere', colorId: 1},
     {id: 'archive', title: 'Archivio'},
   ];
-  const members = new Map([['all', [1, 2, 3, 4]], ['folder:1', [2, 1]], ['folder:2', [4, 3]], ['folder:3', [2, 4]], ['archive', [5]]]);
+  const members = new Map([['all', [1, 2, 6, 3, 4]], ['folder:1', [2, 1]], ['folder:2', [4, 3, 6]], ['folder:3', [2, 4]], ['archive', [5]]]);
   const linkExample = 'Qui trovi la guida di Telegram e https://core.telegram.org/tdlib/';
   const linkEntities = [{offset: linkExample.indexOf('la guida'), length: 'la guida di Telegram'.length,
     type: {_: 'textEntityTypeTextUrl', url: 'https://telegram.org/faq'}}];
   const stickerSample = {id: 1, sample: 'sticker'};
+  const photoSample = {id: 2, sample: 'photo'};
   const history = new Map([
     [1, [
       {id: 6, author: 'Tu', outgoing: true, date: now, text: '', type: 'messageSticker',
         sticker: {emoji: '🙂', label: 'Sticker', preview: stickerSample, original: stickerSample}},
-      {id: 3, author: 'Tu', outgoing: true, date: now, text: 'Prova ad aprire questa foto con Invio.', photo: {}, type: 'messagePhoto'},
+      {id: 3, author: 'Tu', outgoing: true, date: now - 15, text: 'Ultima luce sul mare.', photo: photoSample,
+        media: {label: 'Foto', preview: {file: photoSample}}, type: 'messagePhoto'},
       {id: 2, author: 'Tu', outgoing: true, date: now - 60, text: linkExample, links: extractLinks(linkExample, linkEntities), type: 'messageText'},
       {id: 1, author: 'Tu', outgoing: true, date: now - 120, text: 'Uno spazio per tenere foto e promemoria.', type: 'messageText'},
     ]],
@@ -57,39 +61,69 @@ export function createDemo() {
         text: 'Le foto sono pronte. Le aggiungo qui nel pomeriggio. 📷\n\nHo tenuto anche gli originali. Dimmi pure se ti serve uno scatto in alta risoluzione.'},
       {id: 1, author: 'Tu', outgoing: true, date: now - 140, text: 'Come sono venute le foto?', type: 'messageText'},
     ]],
-    [3, []],
+    [3, [{id: 1, date: now - 240, text: 'Bozza del prossimo incontro.', type: 'messageDocument',
+      media: {label: 'File · appunti.pdf · 32 KB'}}]],
     [4, [
       {id: 4, author: 'Marco', date: now - 95, text: 'Ti giro le foto quando arrivo.', type: 'messageText'},
       {id: 3, author: 'Marco', date: now - 120, text: 'Ho fatto qualche scatto.', type: 'messageText'},
       {id: 2, author: 'Sara', date: now - 190, text: 'Com’è andata?', type: 'messageText'},
     ]],
-    [5, []],
+    [5, [{id: 1, date: now - 600, text: 'Abbiamo aggiornato il calendario del progetto.', type: 'messageText'}]],
+    [6, [
+      {id: 2, date: now - 40, text: 'Ciao Andrea, dimmi pure su cosa vuoi lavorare.', type: 'messageText'},
+      {id: 1, date: now - 110, outgoing: true, text: 'Ciao Bro!', type: 'messageText'},
+    ]],
   ]);
   const listeners = new Set();
   const inbox = new Map();
   let lastId = 6;
+  let lastFileId = 2;
   let incomingTimer;
+  let broTimer;
   let studioTyping = false;
-  function add(chatId, message) {
-    history.set(chatId, [{...message, id: ++lastId, author: 'Tu', outgoing: true, date: Math.floor(Date.now() / 1000)}, ...history.get(chatId)]);
-    listeners.forEach(callback => callback({type: 'messages', chatId}));
+  function add(chatId, message, outgoing = true) {
+    history.set(chatId, [{...message, id: ++lastId, outgoing, date: Math.floor(Date.now() / 1000)}, ...history.get(chatId)]);
+    listeners.forEach(callback => callback({type: 'messages', chatId, incoming: !outgoing}));
   }
 
+  const chatById = id => chats.find(chat => chat.id === id);
   function chatSnapshot(folderId, limit) {
     const ids = members.get(folderId) ?? [];
-    return {items: ids.slice(0, limit).map(id => chats.find(chat => chat.id === id)), more: ids.length > limit};
+    return {items: ids.slice(0, limit).map(chatById), more: ids.length > limit};
+  }
+
+  function inboxSnapshot(unreadOnly) {
+    const items = chats.filter(chat => !unreadOnly || isUnread(chat)).sort((a, b) =>
+      (history.get(b.id)[0]?.date ?? 0) - (history.get(a.id)[0]?.date ?? 0));
+    return {items, more: false};
+  }
+
+  function markChatRead(chatId) {
+    const chat = chatById(chatId);
+    inbox.set(chatId, history.get(chatId)[0]?.id ?? 0);
+    if (chat.unread) {
+      chat.unread = 0;
+      listeners.forEach(callback => callback({type: 'chats'}));
+    }
   }
 
   return {
     folders: () => folders,
     connection: () => 'connectionStateReady',
     chatSnapshot,
+    inboxSnapshot,
+    async loadInbox(unreadOnly, signal) { await delay(240, undefined, {signal}); return inboxSnapshot(unreadOnly); },
+    async findChats(query) { return chats.filter(chat => chatName(chat.title).includes(chatName(query))); },
+    chat: chatById,
+    agentBro: (chatId = 6) => chatById(chatId ?? 6),
     async chats(folderId, limit) { await delay(360); return chatSnapshot(folderId, limit); },
     async openChat() {},
     presence: chatId => chatId === 2 ? {_: 'userStatusOffline', was_online: now - 300} : undefined,
-    typing: chatId => chatId === 2 && studioTyping ? ['Giulia'] : [],
+    typing: chatId => chatId === 2 && studioTyping ? ['Giulia'] : chatId === 6 && broTimer ? ['Agent Bro'] : [],
     readInbox: chatId => inbox.get(chatId) ?? 0,
     readOutbox: chatId => chatId === 1 ? 2 : 0,
+    async markChatRead(chatId) { markChatRead(chatId); },
+    async readFolder(folderId) { for (const id of members.get(folderId)) markChatRead(id); },
     async readChat(chatId, messageId) {
       if (messageId <= (inbox.get(chatId) ?? 0)) return;
       inbox.set(chatId, messageId);
@@ -124,13 +158,25 @@ export function createDemo() {
         });
       }, 3500);
     },
-    async sendText(chatId, text) { add(chatId, {text, links: extractLinks(text), type: 'messageText'}); },
+    async sendText(chatId, text) {
+      add(chatId, {text, links: extractLinks(text), type: 'messageText'});
+      if (chatId !== 6) return;
+      clearTimeout(broTimer);
+      broTimer = setTimeout(() => {
+        broTimer = undefined;
+        add(chatId, {text: 'Ho ricevuto il messaggio. Questa è una risposta della demo.', type: 'messageText'}, false);
+        listeners.forEach(callback => callback({type: 'typing', chatId}));
+      }, 1200);
+      listeners.forEach(callback => callback({type: 'typing', chatId}));
+    },
     async sendPhoto(chatId, value) {
       const {path} = await localPhoto(value);
-      add(chatId, {text: '', photo: {path}, type: 'messagePhoto'});
+      const photo = {id: ++lastFileId, path};
+      add(chatId, {text: '', photo, media: {label: 'Foto', preview: {file: photo}}, type: 'messagePhoto'});
     },
     async sendClipboardPhoto(chatId, data) {
-      add(chatId, {text: '', photo: {data}, type: 'messageDocument'});
+      const photo = {id: ++lastFileId, data};
+      add(chatId, {text: '', photo, media: {label: 'Screenshot', preview: {file: photo}}, type: 'messagePhoto'});
     },
     async audio(_chatId, message, play) { await play(message.audio.file.path); },
     async image({path, data, sample}) {
@@ -152,6 +198,6 @@ export function createDemo() {
       }
       return sharp(pixels, {raw: {width, height, channels: 3}}).png().toBuffer();
     },
-    async close() { clearTimeout(incomingTimer); },
+    async close() { clearTimeout(incomingTimer); clearTimeout(broTimer); },
   };
 }

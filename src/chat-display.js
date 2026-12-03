@@ -1,5 +1,6 @@
 import stringWidth from 'string-width';
 import {safeText} from './links.js';
+import {thumbnailRequest} from './message-media.js';
 
 const presenceClock = new Intl.DateTimeFormat('it-IT', {hour: '2-digit', minute: '2-digit'});
 const presenceDay = new Intl.DateTimeFormat('it-IT', {day: 'numeric', month: 'short'});
@@ -49,40 +50,49 @@ export function wrapMessageText(text, width) {
   return rows;
 }
 
-function messageLabel(message) {
-  if (message.photo) return '[Foto]';
-  if (message.type === 'messagePhoto') return '[Foto protetta o non disponibile]';
-  if (message.audio) return `${message.audio.file ? '▶ ' : ''}${message.audio.label}`;
+function messageLabel(message, hasThumbnail, audioId) {
+  if (message.audio) return `${message.audio.file ? message.id === audioId ? '■ ' : '▶ ' : ''}${safeText(message.audio.label)}`;
   if (message.type === 'messageSticker') {
+    if (hasThumbnail) return '';
     const emoji = safeText(message.sticker?.emoji).trim();
-    return `[${message.sticker?.label ?? 'Sticker'}]${emoji ? ` ${emoji}` : ''}`;
+    return `${message.sticker?.label ?? 'Sticker'}${emoji ? ` ${emoji}` : ''}`;
   }
-  return message.text ? '' : '[Allegato]';
+  if (hasThumbnail && message.type === 'messagePhoto') return '';
+  if (message.media?.label) return safeText(message.media.label);
+  if (message.photo) return 'Foto';
+  if (message.type === 'messagePhoto') return 'Foto non disponibile';
+  return message.text ? '' : 'Messaggio non supportato';
 }
 
-export function layoutConversation(messages, width, {showAuthors, clock, stickerFrames}) {
-  // Leave room beside each bubble, even in a narrow conversation pane.
-  const bodyWidth = Math.max(1, Math.min(width - 4, Math.floor(width * 0.82) - 2));
+export const bubbleContentWidth = width => Math.max(1, Math.min(width - 4, Math.floor(width * 0.88) - 2));
+
+export function layoutConversation(messages, width, {showAuthors, clock, thumbnailFrames, background, audioId}) {
+  const bodyWidth = bubbleContentWidth(width);
   const bubbles = [];
   let start = 0;
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
     const author = safeText(inlineAuthor(showAuthors, message, messages[index + 1]));
     const time = clock.format(message.date * 1000);
-    const label = messageLabel(message);
+    const request = thumbnailFrames && thumbnailRequest(message, bodyWidth, background);
+    const images = request ? thumbnailFrames.get(request.key) ?? [] : [];
+    const label = messageLabel(message, images.length > 0, audioId);
     const prefix = label && message.text ? `${label} ` : label;
-    const body = wrapMessageText(prefix + (message.text ?? ''), bodyWidth);
-    const sticker = stickerFrames?.get(message.sticker?.preview?.id) ?? [];
+    const body = label || message.text ? wrapMessageText(prefix + (message.text ?? ''), bodyWidth) : [];
+    const details = (message.media?.details ?? []).flatMap(detail => wrapMessageText(safeText(detail), bodyWidth).map(row => row.text));
+    const imageRows = images.map(image => ({image}));
     const rows = [
       ...(author ? [{author}] : []),
+      ...(!label ? imageRows : []),
       ...body.map(row => ({text: row.text, offset: row.offset - prefix.length})),
-      ...sticker.map(image => ({image})),
+      ...details.map(meta => ({meta})),
+      ...(label ? imageRows : []),
       {time},
     ];
     // The outgoing footer reserves enough space for the second check mark.
     let contentWidth = Math.max(stringWidth(author), stringWidth(time) + (message.outgoing ? 3 : 0));
     for (const row of body) contentWidth = Math.max(contentWidth, stringWidth(safeText(row.text)));
-    for (const image of sticker) contentWidth = Math.max(contentWidth, stringWidth(image));
+    for (const row of [...details, ...images]) contentWidth = Math.max(contentWidth, stringWidth(row));
     const bubbleWidth = Math.min(bodyWidth, contentWidth) + 2;
     const end = start + rows.length;
     bubbles.push({message, start, end, rows, width: bubbleWidth});

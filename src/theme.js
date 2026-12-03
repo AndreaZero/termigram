@@ -12,6 +12,7 @@ const base = {
   incomingBackground: '#1a2232',
   outgoingBackground: '#132520',
   activeFolder: '#213f3c',
+  ribbon: '#141c29',
   warning: '#ffd087',
   error: '#ff899d',
   folderColors: ['#ff899d', '#ffb980', '#e1d77a', '#76db9a', '#71ddeb', '#94b7ff', '#c7a8ff'],
@@ -23,7 +24,7 @@ const colors = {
   mint: {},
   matrix: {
     background: '#090f0b', accent: '#65ff91', onAccent: '#0a140d', secondary: '#9cdbb0', text: '#dfefe3', muted: '#89a392',
-    border: '#365b45', selection: '#274735', activeFolder: '#193c28', incomingBackground: '#142019', outgoingBackground: '#10291a',
+    border: '#365b45', selection: '#274735', activeFolder: '#193c28', ribbon: '#101b14', incomingBackground: '#142019', outgoingBackground: '#10291a',
     warning: '#edcc86', error: '#ff9a9b',
     folderColors: ['#a2d398', '#bed57b', '#d5d38b', '#65ff91', '#83d8b5', '#a0d8c2', '#becaba'],
     motion: ['|', '/', '-', '\\'],

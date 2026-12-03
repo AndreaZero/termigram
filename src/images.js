@@ -4,8 +4,19 @@ import sharp from 'sharp';
 
 export const maxPhotoBytes = 10_000_000;
 export const maxPhotoPixels = 24_000_000;
+export const maxThumbnailBytes = 512_000;
 const formats = new Set(['jpeg', 'png', 'webp']);
+const thumbnailFormats = new Set(['thumbnailFormatWebp', 'thumbnailFormatJpeg', 'thumbnailFormatPng']);
 const decode = input => sharp(input, {limitInputPixels: maxPhotoPixels});
+
+export function availableImage(file, maxBytes = maxPhotoBytes) {
+  return file?.local && (file.local.can_be_downloaded || file.local.is_downloading_completed)
+    && (file.size || file.expected_size || 0) <= maxBytes ? file : undefined;
+}
+
+export function thumbnailFile(thumbnail, maxBytes) {
+  return thumbnailFormats.has(thumbnail?.format?._) ? availableImage(thumbnail.file, maxBytes) : undefined;
+}
 
 export async function imageBytes(path) {
   const file = await open(path, 'r');
@@ -49,13 +60,14 @@ export async function localPhoto(value) {
   return {path, width, height, asPhoto};
 }
 
-export async function previewImage(input, cols, rows) {
+export async function previewImage(input, cols, rows, background = '#171c26') {
   const image = await decoderFor(input);
-  const {data, info} = await image.rotate().resize(cols, rows * 2, {fit: 'inside'}).flatten({background: '#171c26'})
+  const {data, info} = await image.rotate().resize(cols, rows * 2, {fit: 'inside'}).flatten({background})
     .toColourspace('srgb').raw().toBuffer({resolveWithObject: true});
+  const matte = background.slice(1).match(/../g).map(value => parseInt(value, 16)).join(';');
   const rgb = (x, y) => {
     const offset = (y * info.width + x) * info.channels;
-    return y < info.height ? `${data[offset]};${data[offset + 1]};${data[offset + 2]}` : '23;28;38';
+    return y < info.height ? `${data[offset]};${data[offset + 1]};${data[offset + 2]}` : matte;
   };
   const lines = [];
   for (let y = 0; y < info.height; y += 2) {
