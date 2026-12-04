@@ -225,6 +225,10 @@ export async function openTelegram(profile) {
     inboxSnapshot: lists.inboxSnapshot,
     findChats,
     chat: lists.get,
+    async resolveChat(chatId) {
+      if (!lists.get(chatId)) await client.invoke({_: 'getChat', chat_id: chatId});
+      return lists.get(chatId);
+    },
     agentBro: lists.agentBro,
     async resolveAgentBro(chatId) {
       if (chatId != null) await client.invoke({_: 'getChat', chat_id: chatId});

@@ -7,7 +7,8 @@ import {readMacClipboard, showMacImage} from './macos-images.js';
 import {terminalImage} from './terminal-image.js';
 import {playErrorSound, playNotificationSound} from './notifications.js';
 import {hyperlink, linkedSegments, openWebLink, safeText as line} from './links.js';
-import {defaults} from './preferences.js';
+import {defaults, maxPinnedChats, resolvePreferences} from './preferences.js';
+import {chatPaneLayout} from './chat-pane-layout.js';
 import {SettingsView} from './settings-view.js';
 import {ThemeContext, outgoingStyle, themeFor} from './theme.js';
 import {Footer, FolderBar, Spinner, StatusBar, footerRows} from './shell.js';
@@ -109,7 +110,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const [listRevision, setListRevision] = useState(0);
   const [chatChoice, setChatChoice] = useState(null);
   const [openedChat, setOpenedChat] = useState(null);
-  const [broTarget, setBroTarget] = useState(null);
+  const [paneTarget, setPaneTarget] = useState(null);
   const [historyErrorChat, setHistoryErrorChat] = useState(null);
   const [olderLoadingChat, setOlderLoadingChat] = useState(null);
   const [messagePosition, setMessagePosition] = useState(null);
@@ -127,7 +128,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const [consolePanel, setConsolePanel] = useState(null);
   const [activity, setActivity] = useState(null);
   const [audioStatus, setAudioStatus] = useState(null);
-  const [preferences, setPreferences] = useState(initialPreferences);
+  const [preferences, setPreferences] = useState(() => resolvePreferences(initialPreferences));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [linkView, setLinkView] = useState(null);
   const [linkIndex, setLinkIndex] = useState(0);
@@ -146,7 +147,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const loadingInbox = useRef(null);
   const commandHistory = useRef([]);
   const mainReturn = useRef(null);
-  const broReturn = useRef(null);
+  const paneReturns = useRef(new Map());
   const nextSoundAt = useRef(0);
   const selectedByFolder = useRef(new Map());
 
@@ -156,37 +157,37 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const [terminalCols, rows] = size;
   const cols = Math.max(1, terminalCols - 1);
   const wide = preferences.layout === 'auto' && cols >= theme.splitAt;
-  const broFocused = broTarget !== null;
-  const broChat = service.agentBro?.(broTarget?.id ?? preferences.agentBroChatId) ?? broTarget;
-  const splitBro = wide && cols >= 91 && Boolean(broChat);
-  const chatWidth = wide ? Math.max(26, Math.min(38, Math.floor(cols * (splitBro ? 0.24 : 0.31)))) : cols;
-  const broWidth = splitBro ? Math.max(28, Math.min(42, Math.floor(cols * 0.27))) : 0;
-  const mainWidth = wide ? cols - chatWidth - 1 - (splitBro ? broWidth + 1 : 0) : cols;
-  const messageWidth = broFocused ? splitBro ? broWidth : cols : mainWidth;
+  const broFocused = paneTarget?.kind === 'bro';
+  const broChat = service.agentBro?.(broFocused ? paneTarget.chat.id : preferences.agentBroChatId)
+    ?? (broFocused ? paneTarget.chat : null);
+  const broId = broChat?.id ?? null;
+  const pinnedIds = useMemo(() => preferences.pinnedChatIds.filter(id => id !== broId), [preferences.pinnedChatIds, broId]);
+  const sidePanes = [broChat && {kind: 'bro', chat: broChat}, ...pinnedIds.map(id => ({kind: 'pin',
+    chat: service.chat?.(id) ?? {id, title: `Chat ${id}`}}))].filter(Boolean);
+  const activeKey = paneTarget?.chat.id ?? 'main';
+  const activePane = sidePanes.find(pane => pane.chat.id === activeKey) ?? paneTarget;
+  const browsingChats = mode === 'chats';
   const tabs = inbox ? [...folders, {id: inboxId, title: inbox.unreadOnly ? 'Non lette' : 'Tutte + archivio'}] : folders;
   const folderIndex = tabs.findIndex(folder => folder.id === folderChoice);
   const activeFolderIndex = folderIndex === -1 ? tabs.findIndex(folder => folder.id === 'all') : folderIndex;
   const folder = tabs[activeFolderIndex];
   const folderId = folder.id;
   const activeList = folderId === inboxId ? inbox.snapshot : listing?.folderId === folderId ? listing : null;
-  const onlyBro = splitBro && folderId !== inboxId && activeList?.items.length === 1 && activeList.items[0].id === broChat.id;
-  const chats = splitBro && folderId !== inboxId ? activeList?.items.filter(chat => chat.id !== broChat.id) ?? emptyChats
+  const hideBroFromList = wide && cols >= 91 && broId !== null;
+  const onlyBro = hideBroFromList && folderId !== inboxId && activeList?.items.length === 1 && activeList.items[0].id === broId;
+  const chats = hideBroFromList && folderId !== inboxId ? activeList?.items.filter(chat => chat.id !== broId) ?? emptyChats
     : activeList?.items ?? emptyChats;
   const selectedChat = chats.find(chat => chat.id === chatChoice)
     ?? chats.find(chat => chat.id === selectedByFolder.current.get(folderId)) ?? chats[0];
-  const mainMode = broFocused ? mainReturn.current?.mode : mode;
-  const mainChat = mainMode === 'chats' ? selectedChat : chats.find(chat => chat.id === openedChat?.id) ?? openedChat;
-  const displayedChat = broFocused ? broChat : mainChat;
+  const mainMode = paneTarget ? mainReturn.current?.mode : mode;
+  const mainChat = mainMode === 'chats' ? selectedChat : service.chat?.(openedChat?.id) ?? openedChat;
+  const displayedChat = activePane?.chat ?? mainChat;
   const chatId = displayedChat?.id ?? null;
-  const passiveChat = splitBro ? broFocused ? mainChat : broChat : null;
-  const passiveChatId = passiveChat?.id ?? null;
   const chatIndex = Math.max(0, chats.indexOf(selectedChat));
-  const cachedMessages = useSyncExternalStore(history.subscribe, () => history.snapshot(chatId));
-  const passiveMessages = useSyncExternalStore(history.subscribe, () => history.snapshot(passiveChatId));
+  useSyncExternalStore(history.subscribe, history.version);
+  const cachedMessages = history.snapshot(chatId);
   const hasHistory = cachedMessages !== undefined;
   const chatMessages = cachedMessages ?? emptyChats;
-  const browsingChats = mode === 'chats';
-  const showHistory = wide || !browsingChats;
   const message = chatMessages.find(item => item.id === messagePosition?.id) ?? chatMessages[0];
   const messageLinks = message?.links ?? [];
   const emojiOpen = emojiIndex !== null;
@@ -198,9 +199,15 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       hasLinks: messageLinks.length > 0, demo, audioAction, stickerPreview: Boolean(imagePreview?.label)});
   // Leave one terminal row free so Windows can update individual lines without clearing the viewport.
   const panelHeight = Math.max(4, rows - 5 - Number(editing) - footer.length);
-  const page = panelHeight - 3;
+  const layout = useMemo(() => chatPaneLayout({width: cols, height: panelHeight, wide, browsing: browsingChats,
+    active: activeKey, bro: broId, pinned: pinnedIds}), [cols, panelHeight, wide, browsingChats, activeKey, broId, pinnedIds]);
+  const paneSlots = layout.rows.flat();
+  const activeSlot = paneSlots.find(slot => slot.key === activeKey);
+  const showHistory = Boolean(activeSlot);
+  const messageWidth = activeSlot?.width ?? cols;
+  const listPage = panelHeight - 3;
+  const page = activeSlot ? activeSlot.height - 3 : listPage;
   const bodyWidth = Math.max(1, messageWidth - 4);
-  const passiveBodyWidth = Math.max(1, (broFocused ? mainWidth : broWidth) - 4);
   const emojiColumnCount = emojiColumns(bodyWidth);
   const showAuthors = showChatAuthors(displayedChat?.type);
   const messageClock = preferences.showSeconds ? clockWithSeconds : clock;
@@ -209,12 +216,33 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const bubbles = useMemo(() => layoutConversation(chatMessages, bodyWidth, {
     showAuthors, clock: messageClock, thumbnailFrames, background: matte, audioId,
   }), [chatMessages, bodyWidth, showAuthors, messageClock, thumbnailFrames, matte, audioId]);
-  const passiveAuthors = showChatAuthors(passiveChat?.type);
-  const passiveBubbles = useMemo(() => layoutConversation(passiveMessages ?? emptyChats, passiveBodyWidth, {
-    showAuthors: passiveAuthors, clock: messageClock, thumbnailFrames, background: matte,
-  }), [passiveMessages, passiveBodyWidth, passiveAuthors, messageClock, thumbnailFrames, matte]);
+  const passiveLayout = useMemo(() => {
+    const layouts = new WeakMap();
+    return (messages, width, authors) => {
+      const cached = layouts.get(messages);
+      if (cached?.width === width && cached.authors === authors) return cached.bubbles;
+      const bubbles = layoutConversation(messages, width, {showAuthors: authors, clock: messageClock, thumbnailFrames, background: matte});
+      layouts.set(messages, {width, authors, bubbles});
+      return bubbles;
+    };
+  }, [messageClock, thumbnailFrames, matte]);
   const viewport = conversationViewport(bubbles, messagePosition, page);
-  const passiveViewport = conversationViewport(passiveBubbles, broFocused ? mainReturn.current?.messagePosition : null, page);
+  const visibleSideIds = new Set(paneSlots.filter(slot => slot.key !== 'main').map(slot => slot.key));
+  const mainChatId = mainChat?.id ?? null;
+  const duplicateMain = visibleSideIds.has(mainChatId);
+  const passivePanes = paneSlots.filter(slot => slot.key !== activeKey).map(slot => {
+    const target = sidePanes.find(pane => pane.chat.id === slot.key);
+    const chat = slot.key === 'main' ? mainChat : target?.chat;
+    const id = chat?.id ?? null;
+    const messages = slot.key === 'main' && duplicateMain ? undefined : history.snapshot(id);
+    const width = slot.width - 4;
+    const position = slot.key === 'main' ? mainReturn.current?.messagePosition : paneReturns.current.get(id)?.messagePosition;
+    const paneBubbles = messages ? passiveLayout(messages, width, showChatAuthors(chat?.type)) : emptyChats;
+    return {...slot, target, chat, id, messages, bodyWidth: width, viewport: conversationViewport(paneBubbles, position, slot.height - 3)};
+  });
+  const passiveIds = useMemo(() => layout.rows.flat().filter(slot => slot.key !== activeKey)
+    .map(slot => slot.key === 'main' ? (duplicateMain ? null : mainChatId) : slot.key)
+    .filter(id => id !== null && id !== chatId), [layout, activeKey, chatId, duplicateMain, mainChatId]);
   const helpLines = useMemo(() => consolePanel?.kind === 'help' ? legendRows(cols - 4, preferences) : [],
     [consolePanel?.kind, cols, preferences]);
   const activeChatId = mode === 'chats' ? null : chatId;
@@ -229,9 +257,11 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     ? lastVisibleMessage(viewport.visible.toReversed().map(bubble => bubble.message)) : 0;
   const readOutbox = service.readOutbox(chatId);
   const soundOn = preferences.sound;
-  const scope = useRef({folderId, chatId, passiveChatId, limit, mode, soundOn});
+  const scope = useRef({folderId, chatId, passiveIds, limit, mode, soundOn});
 
-  useLayoutEffect(() => { scope.current = {folderId, chatId, passiveChatId, limit, mode, soundOn}; }, [folderId, chatId, passiveChatId, limit, mode, soundOn]);
+  useLayoutEffect(() => {
+    scope.current = {folderId, chatId, passiveIds, limit, mode, soundOn};
+  }, [folderId, chatId, passiveIds, limit, mode, soundOn]);
   useLayoutEffect(() => { history.focus(activeChatId); }, [history, activeChatId]);
   useLayoutEffect(() => {
     const edited = draft !== lastDraft.current;
@@ -251,11 +281,19 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
 
   useEffect(() => observeTerminalFocus(stdin, stdout, setFocused), [stdin, stdout]);
   useEffect(() => () => { imageViewer.current?.abort(); loadingInbox.current?.abort(); }, []);
+  useLayoutEffect(() => {
+    const resize = () => {
+      const columns = stdout.columns || 80;
+      const rows = stdout.rows || 24;
+      setSize(previous => previous[0] === columns && previous[1] === rows ? previous : [columns, rows]);
+    };
+    stdout.on('resize', resize);
+    resize();
+    return () => stdout.off('resize', resize);
+  }, [stdout]);
 
   useEffect(() => {
     alive.current = true;
-    const resize = () => setSize([stdout.columns || 80, stdout.rows || 24]);
-    stdout.on('resize', resize);
     let chatTimer;
     let historyTimer;
     const flashTimers = new Map();
@@ -283,7 +321,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       if (change.type === 'connection') setConnection(service.connection());
       if (change.type === 'folders') setFolders(service.folders());
       const currentChat = scope.current.chatId === change.chatId;
-      const otherChat = scope.current.passiveChatId === change.chatId;
+      const otherChat = scope.current.passiveIds.includes(change.chatId);
       if (change.type === 'outbox' && (currentChat || otherChat)) refreshReceipts(value => value + 1);
       if (['presence', 'typing'].includes(change.type) && (otherChat || currentChat && scope.current.mode !== 'chats')) {
         refreshPresence(value => value + 1);
@@ -325,7 +363,6 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       clearTimeout(historyTimer);
       for (const timers of flashTimers.values()) timers.forEach(timer => clearTimeout(timer));
       unsubscribe();
-      stdout.off('resize', resize);
     };
   }, [service, stdout, history, playNotification, playError, playSound]);
 
@@ -352,6 +389,18 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     }).catch(() => {});
     return () => { current = false; };
   }, [service, connection, preferences.agentBroChatId]);
+
+  useEffect(() => {
+    if (connection !== 'connectionStateReady' || !service.resolveChat) return;
+    let current = true;
+    for (const id of pinnedIds) {
+      if (service.chat?.(id)) continue;
+      void service.resolveChat(id).then(() => {
+        if (current) setRevision(value => value + 1);
+      }).catch(() => {});
+    }
+    return () => { current = false; };
+  }, [service, connection, pinnedIds]);
 
   useEffect(() => {
     let current = true;
@@ -391,10 +440,12 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   }, [chatId, history, revision, hasHistory, browsingChats, showHistory]);
 
   useEffect(() => {
-    if (passiveChatId === null || passiveChatId === chatId) return;
-    const timer = setTimeout(() => { void history.load(passiveChatId).catch(() => {}); }, 100);
+    if (!passiveIds.length) return;
+    const timer = setTimeout(() => {
+      for (const id of passiveIds) void history.load(id).catch(() => {});
+    }, 100);
     return () => clearTimeout(timer);
-  }, [passiveChatId, chatId, history, revision]);
+  }, [passiveIds, history, revision]);
 
   useEffect(() => {
     if (messagePosition && hasHistory && message?.id !== messagePosition.id) setMessagePosition(null);
@@ -402,8 +453,10 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
 
   const thumbnails = [];
   if (showHistory && !consolePanel && !settingsOpen && !emojiOpen && cols >= 24 && rows >= 10) {
-    const panes = [[passiveViewport, passiveBodyWidth]];
-    if (['chats', 'messages', 'compose', 'attach', 'confirm'].includes(mode)) panes.unshift([viewport, bodyWidth]);
+    const panes = passivePanes.map(pane => [pane.viewport, pane.bodyWidth]);
+    if (!(activeKey === 'main' && duplicateMain) && ['chats', 'messages', 'compose', 'attach', 'confirm'].includes(mode)) {
+      panes.unshift([viewport, bodyWidth]);
+    }
     for (const [pane, width] of panes) {
       for (const {message} of pane.visible.toReversed()) {
         const request = thumbnailRequest(message, bubbleContentWidth(width), matte);
@@ -472,8 +525,9 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const detailStart = Math.min(detailOffset, lastDetailRow);
 
   async function savePreferences(value) {
-    await storePreferences?.(value);
-    if (alive.current) setPreferences(value);
+    const next = resolvePreferences(value);
+    await storePreferences?.(next);
+    if (alive.current) setPreferences(next);
   }
 
   function selectChat(id) {
@@ -486,49 +540,66 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     setFeedback('');
   }
 
-  function enterBro(target) {
-    if (!target || broFocused) return;
-    const sameChat = mode !== 'chats' && chatId === target.id;
-    mainReturn.current = sameChat ? {mode: 'chats', draft: '', file: '', messagePosition: null}
-      : {mode, draft, file, messagePosition};
-    const saved = broReturn.current?.id === target.id ? broReturn.current : null;
-    const nextDraft = sameChat ? draft : saved?.draft ?? '';
-    lastDraft.current = nextDraft;
-    setDraft(nextDraft);
-    setFile('');
-    setMessagePosition(sameChat ? messagePosition : saved?.messagePosition ?? null);
-    setBroTarget(target);
-    setMode((sameChat ? mode : saved?.mode) === 'compose' ? 'compose' : 'messages');
+  function switchPane(target) {
+    if (target?.chat.id === paneTarget?.chat.id) {
+      if (target?.kind !== paneTarget?.kind) setPaneTarget(target);
+      return;
+    }
+    const current = {mode, draft, file, messagePosition};
+    const movingMainChat = !paneTarget && target && !browsingChats && chatId === target.chat.id;
+    if (paneTarget) paneReturns.current.set(paneTarget.chat.id, current);
+    else mainReturn.current = movingMainChat ? {mode: 'chats', draft: '', file: '', messagePosition: null} : current;
+
+    const saved = movingMainChat ? current : target ? paneReturns.current.get(target.chat.id) : mainReturn.current;
+    draftTyping.stop();
+    lastDraft.current = saved?.draft ?? '';
+    setDraft(lastDraft.current);
+    setFile(saved?.file ?? '');
+    setMessagePosition(saved?.messagePosition ?? null);
+    setPaneTarget(target);
+    setMode(target ? (saved?.mode === 'compose' ? 'compose' : 'messages') : saved.mode);
     setNotice('');
     setFeedback('');
   }
 
-  function leaveBro() {
-    const previous = mainReturn.current;
-    if (!broTarget || !previous) return;
-    broReturn.current = {id: broTarget.id, mode, draft, messagePosition};
-    setBroTarget(null);
-    lastDraft.current = previous.draft;
-    setDraft(previous.draft);
-    setFile(previous.file);
-    setMessagePosition(previous.messagePosition);
-    setMode(previous.mode);
-    setNotice('');
-    setFeedback('');
-  }
+  const nextPane = sidePanes[sidePanes.findIndex(pane => pane.chat.id === activeKey) + 1] ?? null;
 
   function toggleBro() {
-    if (broFocused) { leaveBro(); return; }
-    if (broChat) { enterBro(broChat); return; }
+    if (broFocused) { switchPane(null); return; }
+    if (broChat) { switchPane({kind: 'bro', chat: broChat}); return; }
     void perform('Cerco Agent Bro…', async () => {
       const target = await service.resolveAgentBro?.(preferences.agentBroChatId);
       if (!target) throw new Error('Apri la chat di Agent Bro e usa :bro qui per assegnarla.');
-      if (alive.current) enterBro(target);
+      if (alive.current) switchPane({kind: 'bro', chat: target});
+    });
+  }
+
+  function togglePin() {
+    if (chatId === null) return;
+    if (chatId === broId) { setNotice('Agent Bro ha già un pannello dedicato.'); return; }
+    const removing = pinnedIds.includes(chatId);
+    if (!removing && pinnedIds.length >= maxPinnedChats) {
+      setNotice(`Puoi fissare fino a ${maxPinnedChats} chat oltre ad Agent Bro.`);
+      return;
+    }
+    const nextIds = removing ? pinnedIds.filter(id => id !== chatId) : [...pinnedIds, chatId];
+    void perform('Salvo i pannelli…', async () => {
+      await savePreferences({...preferences, pinnedChatIds: nextIds});
+      if (!alive.current) return;
+      if (removing && paneTarget) switchPane(null);
+      if (!removing && !browsingChats) {
+        paneReturns.current.set(chatId, {mode, draft, file, messagePosition});
+        setMode('chats');
+        setDraft('');
+        setFile('');
+        setMessagePosition(null);
+      }
+      setFeedback(`${line(displayedChat.title)} ${removing ? 'rimossa dai pannelli' : 'fissata nei pannelli'}.`);
     });
   }
 
   function goToFolder(id) {
-    if (broFocused) leaveBro();
+    if (paneTarget) switchPane(null);
     if (id !== folderId) {
       if (selectedChat) selectedByFolder.current.set(folderId, selectedChat.id);
       setFolderChoice(id);
@@ -540,8 +611,9 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
 
   function openConversation(chat) {
     if (!chat) return;
-    if (chat.id === broChat?.id) { if (!broFocused) enterBro(chat); return; }
-    if (broFocused) leaveBro();
+    const target = sidePanes.find(pane => pane.chat.id === chat.id);
+    if (target) { switchPane(target); return; }
+    if (paneTarget) switchPane(null);
     if (chat.id !== openedChat?.id) {
       setDraft('');
       setFile('');
@@ -586,8 +658,8 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     setThumbnailFrames(previous => new Map([...previous].filter(([, frame]) => frame)));
     if (folderId === inboxId) openInbox(inbox.unreadOnly, false);
     setListRevision(value => value + 1);
+    for (const id of passiveIds) history.invalidate(id);
     refreshHistory(chatId);
-    if (passiveChatId !== null) history.invalidate(passiveChatId);
   }
 
   function markFoldersRead(targets) {
@@ -656,10 +728,11 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
           break;
         }
         void perform('Salvo Agent Bro…', async () => {
-          await savePreferences({...preferences, agentBroChatId: argument === 'qui' ? displayedChat.id : null});
+          const agentBroChatId = argument === 'qui' ? displayedChat.id : null;
+          await savePreferences({...preferences, agentBroChatId});
           if (!alive.current) return;
-          if (argument === 'qui') enterBro(displayedChat);
-          else if (broFocused) leaveBro();
+          if (argument === 'qui') switchPane({kind: 'bro', chat: displayedChat});
+          else if (broFocused) switchPane(null);
           setFeedback(argument === 'qui' ? `Pannello Agent Bro collegato a ${line(displayedChat.title)}.` : 'Rilevamento automatico di Agent Bro attivo.');
         });
         break;
@@ -844,10 +917,10 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       }
       return;
     }
-    const step = key.upArrow || key.pageUp ? -(key.pageUp ? page : 1)
-      : key.downArrow || key.pageDown ? key.pageDown ? page : 1 : 0;
+    const step = key.upArrow || key.pageUp ? -(key.pageUp ? listPage : 1)
+      : key.downArrow || key.pageDown ? key.pageDown ? listPage : 1 : 0;
     if (kind === 'help') {
-      if (step) setConsolePanel({...consolePanel, offset: Math.max(0, Math.min(helpLines.length - page, consolePanel.offset + step))});
+      if (step) setConsolePanel({...consolePanel, offset: Math.max(0, Math.min(helpLines.length - listPage, consolePanel.offset + step))});
       return;
     }
     if (kind === 'results') {
@@ -886,7 +959,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
 
   function goBack() {
     if (mode === 'messages') {
-      if (broFocused) leaveBro();
+      if (paneTarget) switchPane(null);
       else { setMode('chats'); setNotice(''); setFeedback(''); }
     } else if (mode === 'confirm') setMode('attach');
     else if (mode === 'clipboard') { setMode(clipboard.returnTo); setClipboard(null); setImageFrame(''); }
@@ -912,7 +985,12 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       return;
     }
     if (key.ctrl && input.toLowerCase() === 'b' && ['chats', 'messages', 'compose'].includes(mode)) {
-      toggleBro();
+      if (sidePanes.length || paneTarget) switchPane(nextPane);
+      else toggleBro();
+      return;
+    }
+    if (input === 'p' && !key.ctrl && !key.meta && (browsingChats || mode === 'messages')) {
+      togglePin();
       return;
     }
     if ((input === ':' || input === '?') && !key.ctrl && !key.meta && ['chats', 'messages'].includes(mode)) {
@@ -971,7 +1049,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
       }
       if (key.return) openConversation(selectedChat);
       if (key.upArrow || key.downArrow || key.pageUp || key.pageDown) {
-        const step = key.pageUp ? -page : key.pageDown ? page : key.upArrow ? -1 : 1;
+        const step = key.pageUp ? -listPage : key.pageDown ? listPage : key.upArrow ? -1 : 1;
         const next = chats[Math.max(0, Math.min(chats.length - 1, chatIndex + step))];
         if (next && next.id !== chatId) selectChat(next.id);
         else if (step > 0 && activeList?.more && !listLoading) setLimit(value => value + chatBatch);
@@ -1056,8 +1134,8 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   useInput(handleInput);
   usePaste(paste);
 
-  const chatStart = Math.max(0, chatIndex - page + 1);
-  const chatRows = chats.slice(chatStart, chatStart + page).map(chat => {
+  const chatStart = Math.max(0, chatIndex - listPage + 1);
+  const chatRows = chats.slice(chatStart, chatStart + listPage).map(chat => {
     const current = chat.id === mainChat?.id;
     const flash = chatFlashes.get(chat.id);
     const unread = chat.unread > 99 ? '99+' : chat.unread ? String(chat.unread) : chat.markedUnread ? '●' : '';
@@ -1069,11 +1147,12 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
         bold: current || Boolean(flash), wrap: 'truncate-end',
       }, line(chat.title))),
       chat.pinned && h(Text, {color: theme.secondary}, ' 📌'),
+      pinnedIds.includes(chat.id) && h(Text, {color: theme.secondary}, ' ▣'),
       unread && h(Text, {color: theme.warning, backgroundColor: theme.ribbon, bold: true}, ` ${unread} `));
   });
   const title = line(displayedChat?.title || 'Messaggi');
   const broTitle = broChat?.title && chatName(broChat.title) !== 'agent bro' ? `Agent Bro · ${line(broChat.title)}` : 'Agent Bro';
-  const sameAsBro = splitBro && !broFocused && chatId === broChat.id;
+  const paneHint = h(Text, {color: theme.muted, wrap: 'truncate-end'}, 'Invio o Ctrl+B per aprire');
   let content = showConversation(viewport, {active: mode === 'messages', theme, outgoing, readOutbox,
     empty: chatId !== null ? 'Nessun messaggio' : 'Scegli una chat'});
   if (chatId !== null && !hasHistory) content = historyErrorChat === chatId
@@ -1095,7 +1174,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
     ];
   }
   if (emojiOpen) content = h(EmojiPicker, {index: emojiIndex, columns: emojiColumnCount, rows: page});
-  if (sameAsBro) content = h(Text, {color: theme.muted, wrap: 'truncate-end'}, 'Invio o Ctrl+B per aprire Agent Bro');
+  if (activeKey === 'main' && duplicateMain) content = paneHint;
   const value = mode === 'compose' ? draft : mode === 'clipboard' ? `${clipboard.width} × ${clipboard.height} · PNG` : file;
   const input = mode === 'compose' ? 'messaggio' : mode === 'attach' ? 'percorso foto'
     : mode === 'clipboard' ? `screenshot → ${title}` : `invia in ${title}`;
@@ -1109,7 +1188,7 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   const activityAuthor = line(activity?.author);
   const panelTitle = emojiOpen ? (footer.length ? 'Emoji' : 'Emoji · ↵ Aggiungi')
     : mode === 'links' ? `Link / ${title}` : imagePreview?.label ? `${imagePreview.label} / ${title}`
-      : broFocused ? broTitle : sameAsBro ? 'Messaggi' : title;
+      : broFocused ? broTitle : activeKey === 'main' && duplicateMain ? 'Messaggi' : title;
   const status = progress ? h(Spinner, {label: progress})
     : notice ? h(Text, {color: theme.error, wrap: 'truncate-end'}, `! ${notice}`)
       : audioStatus?.chatId === chatId ? h(Spinner, {label: audioStatus.label})
@@ -1121,48 +1200,58 @@ export function App({service, demo = false, readClipboard = readSystemClipboard,
   if (cols < 24 || rows < 10) return h(Text, {color: theme.warning}, 'Allarga il terminale');
   if (booting) return h(ThemeContext.Provider, {value: theme}, h(Welcome, {cols, rows, theme}));
 
-  const activePanel = panel(theme, panelTitle, !browsingChats, messageWidth, panelHeight, content,
-    {detail: emojiOpen ? '' : typing || presence, typing: Boolean(typing), accent: broFocused ? theme.secondary : theme.text});
-  const passiveTyping = !broFocused && passiveChatId !== null
-    ? typingLabel(service.typing?.(passiveChatId) ?? [], false, Math.floor(passiveBodyWidth * 0.76) - 2) : '';
-  const passiveTitle = broFocused ? line(passiveChat?.title || 'Messaggi') : broTitle;
-  const broUnread = broChat?.unread === 1 ? '1 non letto' : broChat?.unread > 1 ? `${broChat.unread} non letti` : broChat?.markedUnread ? 'Non letta' : '';
-  const passivePanel = splitBro && panel(theme, passiveTitle, false, broFocused ? mainWidth : broWidth, panelHeight,
-    passiveMessages === undefined && passiveChatId !== null
-      ? h(Text, {color: theme.muted, wrap: 'truncate-end'}, broFocused ? 'Carico i messaggi…' : 'Ctrl+B per aprire')
-      : showConversation(passiveViewport, {active: false, theme, outgoing, readOutbox: service.readOutbox(passiveChatId),
-        empty: passiveChatId !== null ? 'Nessun messaggio' : 'Scegli una chat'}),
-    {detail: passiveTyping, typing: Boolean(passiveTyping), badge: !broFocused && !passiveTyping && broUnread,
-      accent: broFocused ? theme.text : theme.secondary});
+  function renderPane(slot) {
+    if (slot.key === activeKey) return panel(theme, panelTitle, !browsingChats, slot.width, slot.height, content,
+      {detail: emojiOpen ? '' : typing || presence, typing: Boolean(typing), accent: paneTarget ? theme.secondary : theme.text});
+
+    const pane = passivePanes.find(item => item.key === slot.key);
+    const main = pane.key === 'main';
+    const duplicate = main && duplicateMain;
+    const title = pane.target?.kind === 'bro' ? broTitle : duplicate ? 'Messaggi' : line(pane.chat?.title || 'Messaggi');
+    const detail = main ? '' : typingLabel(service.typing?.(pane.id) ?? [], showChatAuthors(pane.chat?.type),
+      Math.floor(pane.bodyWidth * 0.76) - 2);
+    const unread = pane.chat?.unread;
+    const badge = !main && !detail && (unread ? String(unread) : pane.chat?.markedUnread ? '●' : '');
+    const contents = duplicate ? paneHint : pane.messages === undefined && pane.id !== null
+      ? h(Text, {color: theme.muted, wrap: 'truncate-end'}, main ? 'Carico i messaggi…' : 'Ctrl+B per aprire')
+      : showConversation(pane.viewport, {active: false, theme, outgoing, readOutbox: service.readOutbox(pane.id),
+        empty: pane.id !== null ? 'Nessun messaggio' : 'Scegli una chat'});
+    return panel(theme, title, false, slot.width, slot.height, contents,
+      {detail, typing: Boolean(detail), badge, accent: main ? theme.text : theme.secondary});
+  }
 
   let overlay;
   if (consolePanel?.kind === 'help') {
-    const offset = Math.min(consolePanel.offset, Math.max(0, helpLines.length - page));
-    overlay = panel(theme, 'Legenda', true, cols, panelHeight, h(CommandHelp, {lines: helpLines, offset, page}));
+    const offset = Math.min(consolePanel.offset, Math.max(0, helpLines.length - listPage));
+    overlay = panel(theme, 'Legenda', true, cols, panelHeight, h(CommandHelp, {lines: helpLines, offset, page: listPage}));
   } else if (consolePanel?.kind === 'confirm') {
     overlay = panel(theme, 'Segna come lette', true, cols, panelHeight,
-      wrapMessageText(consolePanel.label, cols - 4).slice(0, page).map(({text, offset}) => h(Text, {key: offset, color: theme.warning}, text)));
+      wrapMessageText(consolePanel.label, cols - 4).slice(0, listPage).map(({text, offset}) => h(Text, {key: offset, color: theme.warning}, text)));
   } else if (consolePanel?.kind === 'results') {
     const {index, items} = consolePanel;
-    const start = Math.min(Math.max(0, index - page + 1), Math.max(0, items.length - page));
-    overlay = panel(theme, consolePanel.title, true, cols, panelHeight, items.slice(start, start + page).map((item, row) => {
+    const start = Math.min(Math.max(0, index - listPage + 1), Math.max(0, items.length - listPage));
+    overlay = panel(theme, consolePanel.title, true, cols, panelHeight, items.slice(start, start + listPage).map((item, row) => {
       const current = start + row === index;
       return h(Text, {key: item.id, color: current ? theme.accent : theme.text, backgroundColor: current ? theme.selection : undefined,
         bold: current, wrap: 'truncate-end'}, `${current ? '›' : ' '} ${line(item.title)}`);
     }), {badge: String(items.length)});
   }
 
+  const grid = layout.rows.length > 0 && h(Box, {flexDirection: 'column', gap: 1},
+    layout.rows.map((row, index) => h(Box, {key: index, gap: 1},
+      row.map(slot => h(Box, {key: slot.key, flexShrink: 0}, renderPane(slot))))));
+
   return h(ThemeContext.Provider, {value: theme}, h(Box, {width: cols, flexDirection: 'column', backgroundColor: theme.background},
     h(FolderBar, {folders: tabs.map(item => ({...item, title: line(item.title)})), activeIndex: activeFolderIndex, cols}),
     overlay ?? h(Box, {gap: 1},
-      (splitBro || !broFocused && (wide || browsingChats)) && panel(theme, folderId === inboxId ? folder.title : 'Chat', browsingChats,
-        chatWidth, panelHeight, listContent, {badge: count, accent: theme.text}),
-      broFocused && splitBro && passivePanel,
-      showHistory && activePanel,
-      !broFocused && splitBro && passivePanel),
+      layout.listWidth > 0 && panel(theme, folderId === inboxId ? folder.title : 'Chat', browsingChats,
+        layout.listWidth, panelHeight, listContent, {badge: count, accent: theme.text}),
+      grid),
     editing && h(Box, {paddingX: 1}, h(Text, {wrap: 'truncate-start'}, h(Text, {color: theme.accent, bold: true}, `❯ ${input}  `),
       h(Text, {color: theme.text}, line(value)), mode === 'compose' || mode === 'attach' ? h(Text, {color: theme.secondary}, '▏') : '')),
-    h(CommandBar, {consolePanel, cols, status, broAvailable: Boolean(broChat), broFocused}),
+    h(CommandBar, {consolePanel, cols, status, canPin: chatId !== null && chatId !== broId && (browsingChats || mode === 'messages'),
+      pinned: pinnedIds.includes(chatId), nextPaneLabel: nextPane?.kind === 'bro' ? 'Agent Bro'
+        : nextPane ? line(nextPane.chat.title) : paneTarget ? 'Torna alla chat' : ''}),
     footer.length > 0 && h(Footer, {lines: footer}),
     h(StatusBar, {cols, connection, demo}),
   ));

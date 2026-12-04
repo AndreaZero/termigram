@@ -19,16 +19,21 @@ export const shortcutLabels = {
   compose: 'Scrivi', attach: 'Allega', links: 'Mostra link', original: 'Apri foto originale', refresh: 'Aggiorna', sound: 'Cambia suono',
 };
 
+export const maxPinnedChats = 5;
+
 export const defaults = Object.freeze({
   palette: 'mint', outgoingColor: 'theme', layout: 'auto', viewer: 'auto', sound: true, showSeconds: false, fontSize: '12', showLegend: true,
-  agentBroChatId: null,
+  agentBroChatId: null, pinnedChatIds: Object.freeze([]),
   keys: Object.freeze({compose: 'i', attach: 'a', links: 'l', original: 'o', refresh: 'r', sound: 'n'}),
 });
 
-const selectableKey = /^[a-rt-z]$/;
+const selectableKey = /^[a-oq-rt-z]$/;
 const listed = (options, value) => typeof value === 'string' && Object.hasOwn(options, value);
+const validChatId = id => Number.isSafeInteger(id) && id !== 0;
 
 export function resolvePreferences(value) {
+  const agentBroChatId = validChatId(value?.agentBroChatId) ? value.agentBroChatId : null;
+  const pins = Array.isArray(value?.pinnedChatIds) ? value.pinnedChatIds : [];
   const keys = Object.fromEntries(Object.entries(defaults.keys).map(([action, fallback]) => {
     const key = value?.keys?.[action];
     return [action, typeof key === 'string' && selectableKey.test(key) ? key : fallback];
@@ -42,13 +47,14 @@ export function resolvePreferences(value) {
     showSeconds: typeof value?.showSeconds === 'boolean' ? value.showSeconds : defaults.showSeconds,
     fontSize: listed(fontSizes, value?.fontSize) ? value.fontSize : defaults.fontSize,
     showLegend: typeof value?.showLegend === 'boolean' ? value.showLegend : defaults.showLegend,
-    agentBroChatId: Number.isSafeInteger(value?.agentBroChatId) && value.agentBroChatId !== 0 ? value.agentBroChatId : null,
+    agentBroChatId,
+    pinnedChatIds: [...new Set(pins.filter(id => validChatId(id) && id !== agentBroChatId))].slice(0, maxPinnedChats),
     keys: new Set(Object.values(keys)).size === Object.keys(keys).length ? keys : {...defaults.keys},
   };
 }
 
 export function bindShortcut(preferences, action, key) {
-  if (!selectableKey.test(key)) throw new Error('Usa una lettera minuscola. La s apre sempre le impostazioni.');
+  if (!selectableKey.test(key)) throw new Error('Usa una lettera minuscola. La s apre le impostazioni e la p fissa i pannelli.');
   const used = Object.keys(preferences.keys).find(other => other !== action && preferences.keys[other] === key);
   if (used) throw new Error(`La lettera ${key} è già assegnata a ${shortcutLabels[used]}.`);
   return {...preferences, keys: {...preferences.keys, [action]: key}};

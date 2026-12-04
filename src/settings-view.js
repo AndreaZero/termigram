@@ -72,7 +72,7 @@ export function SettingsView({preferences, rows, cols, save, close}) {
       setDraft({...draft, [entry.id]: value});
     } else if (entry.toggle) setDraft({...draft, [entry.id]: !draft[entry.id]});
     else if (key.return && entry.shortcut) setBinding(true);
-    else if (key.return && entry.id === 'reset') setDraft(defaults);
+    else if (key.return && entry.id === 'reset') setDraft({...defaults, pinnedChatIds: draft.pinnedChatIds});
     else if (key.return && entry.id === 'save') void commit();
   });
 

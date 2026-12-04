@@ -36,7 +36,10 @@ function terminal(t, props) {
   }
   return {
     key(value) { stdin.write(value); },
-    resize(columns) { stdout.columns = columns; stdout.emit('resize'); },
+    resize(columns, rows = stdout.rows) {
+      Object.assign(stdout, {columns, rows});
+      stdout.emit('resize');
+    },
     until,
     async command(command) {
       stdin.write(':');
@@ -127,6 +130,98 @@ test('l’inbox include l’archivio e la lettura globale richiede una conferma'
 
   ui.key('?');
   await ui.until(/│ Legenda[\s\S]*:inbox \[tutte\]/);
+});
+
+test('fissa e rimuove pannelli, conservando le bozze nel giro di Ctrl+B', {timeout: 15_000}, async t => {
+  const service = createDemo();
+  const opened = [];
+  const read = [];
+  const sent = [];
+  const saved = [];
+  service.openChat = async id => { opened.push(id); };
+  service.readChat = async id => { read.push(id); };
+  service.sendText = async (id, value) => { sent.push({id, value}); };
+  const ui = terminal(t, {service, async storePreferences(value) { saved.push(value.pinnedChatIds); }});
+  await ui.until(/› Messaggi salvati/);
+
+  ui.key('\x1b[B');
+  await ui.until(/› Studio/);
+  ui.key('p');
+  const pinned = await ui.until(/│ Studio\s+2[\s\S]*Studio fissata nei pannelli/);
+  assert.match(pinned, /› Studio\s+▣/u);
+  assert.match(pinned.split('\n')[2], /│ Agent Bro/);
+  assert.ok(pinned.split('\n').findIndex(line => /│ Studio\s+2/.test(line)) > 2);
+  assert.ok(!opened.includes(2));
+  assert.ok(!read.includes(2));
+
+  ui.key('\x1b[B');
+  await ui.until(/› Appunti/);
+  ui.key(enter);
+  await ui.until(/prossimo incontro[\s\S]*i Scrivi/);
+  ui.key('p');
+  await ui.until(/Appunti fissata nei pannelli/);
+  ui.resize(60);
+  ui.key(controlB);
+  await ui.until(/│ Agent Bro[\s\S]*Ctrl\+B Studio/);
+  ui.key(controlB);
+  await ui.until(/│ Studio[\s\S]*Ctrl\+B Appunti/);
+  ui.key(controlB);
+  await ui.until(/│ Appunti[\s\S]*Ctrl\+B Torna alla chat/);
+  ui.key('i');
+  await ui.until(/❯ messaggio/);
+  ui.key('prima bozza');
+  await ui.until(/❯ messaggio\s+prima bozza/);
+
+  ui.key(controlB);
+  await ui.until(/│ Chat[\s\S]*Ctrl\+B Agent Bro/);
+  ui.key(controlB);
+  await ui.until(/│ Agent Bro[\s\S]*Ctrl\+B Studio/);
+  ui.key(controlB);
+  await ui.until(/│ Studio[\s\S]*Ctrl\+B Appunti/);
+  ui.key('i');
+  await ui.until(/❯ messaggio/);
+  ui.key('per Studio');
+  await ui.until(/❯ messaggio\s+per Studio/);
+  ui.key(controlB);
+  await ui.until(/│ Appunti[\s\S]*❯ messaggio\s+prima bozza/);
+  ui.key(controlB);
+  await ui.until(/│ Chat[\s\S]*Ctrl\+B Agent Bro/);
+  ui.key(controlB);
+  await ui.until(/│ Agent Bro[\s\S]*Ctrl\+B Studio/);
+  ui.key(controlB);
+  await ui.until(/│ Studio[\s\S]*❯ messaggio\s+per Studio/);
+  ui.key(enter);
+  await ui.until(/│ Studio[\s\S]*Ctrl\+B Appunti[\s\S]*↵ Ascolta/);
+  assert.deepEqual(sent, [{id: 2, value: 'per Studio'}]);
+  ui.key('p');
+  await ui.until(/│ Chat[\s\S]*Studio rimossa dai pannelli/);
+  assert.deepEqual(saved, [[2], [2, 3], [3]]);
+});
+
+test('dispone cinque pannelli accanto a Bro, li manda a capo e mantiene raggiungibili quelli fuori vista', {timeout: 15_000}, async t => {
+  const service = createDemo();
+  const {chat, messages} = service;
+  service.chat = id => id === 7 ? {id, title: 'Riunioni'} : chat(id);
+  service.messages = (id, options) => id === 7 ? Promise.resolve([]) : messages(id, options);
+  const ui = terminal(t, {service, initialPreferences: {...defaults, showLegend: false, pinnedChatIds: [2, 3, 4, 5, 7]}});
+
+  ui.resize(258, 31);
+  const horizontal = await ui.until(/│ Chat[^\n]*│ Agent Bro[^\n]*│ Studio[^\n]*│ Appunti[^\n]*│ Andrea e Marco[^\n]*│ Progetti 2025[^\n]*│ Riunioni/);
+  assert.equal(horizontal.split('\n')[1].match(/╭/gu).length, 8);
+  ui.key('p');
+  await ui.until(/fino a 5 chat oltre ad Agent Bro/);
+
+  ui.resize(96, 42);
+  const stacked = await ui.until(/│ Chat[^\n]*│ Agent Bro[^\n]*\n[\s\S]*│ Studio[^\n]*│ Appunti[\s\S]*│ Andrea e Marco[^\n]*│ Progetti 2025[\s\S]*│ Riunioni/);
+  assert.equal(stacked.split('\n')[1].match(/╭/gu).length, 3);
+
+  ui.resize(96, 12);
+  await ui.until(/│ Chat[^\n]*│ Agent Bro[^\n]*\n(?:(?!│ Riunioni)[\s\S])*T E R M I G R A M/);
+  for (const name of ['Studio', 'Appunti', 'Andrea e Marco', 'Progetti 2025', 'Riunioni', 'Torna alla chat']) {
+    ui.key(controlB);
+    await ui.until(new RegExp(`Ctrl\\+B ${name}`));
+  }
+  await ui.until(/│ Riunioni/);
 });
 
 test('riproduce e ferma l’audio selezionato con Spazio e Invio', {timeout: 15_000}, async t => {

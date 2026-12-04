@@ -73,7 +73,8 @@ TDLib usa la chiave per cifrare il database locale. Foto e audio scaricati per l
 | `←` `→` o `Tab` | Cambia cartella dalla lista delle chat. |
 | `↑` `↓` e `Invio` | Seleziona una chat o un messaggio. Su un messaggio, `Invio` apre il testo, la foto, lo sticker o l’audio. |
 | `:` / `?` | Apri la console o la legenda. Nella console `Tab` completa, `↑` `↓` richiamano i comandi e `Esc` chiude. |
-| `Ctrl+B` | Passa ad Agent Bro o torna alla vista precedente. |
+| `p` | Fissa la chat selezionata o aperta in un pannello. Premi di nuovo per rimuoverlo. |
+| `Ctrl+B` | Passa dalla vista principale ad Agent Bro, alle chat fissate e poi di nuovo alla vista principale. |
 | `Spazio` | Riproduci o ferma l’audio selezionato. Funziona anche `Invio`. |
 | `PgSu` / `PgGiù` | Scorri di una pagina. Risali in chat per caricare i messaggi precedenti. Premi `+` nella lista per caricare altre chat, se disponibili. |
 | `i` poi `Invio` | Scrivi e invia un messaggio di testo. |
@@ -86,7 +87,8 @@ TDLib usa la chiave per cifrare il database locale. Foto e audio scaricati per l
 | `Backspace` / `Esc` | Torna indietro. Dalla lista, `Esc` chiude Termigram. Nei campi di testo Backspace cancella l’ultimo carattere. |
 
 - **Chat e letture.** Il simbolo 📌 indica le chat fissate. Il numero accanto al titolo indica i messaggi non letti. Lo stato della connessione compare sotto la scritta Termigram. Quando una chat è in primo piano, Termigram segnala la lettura fino all’ultimo messaggio visibile. I messaggi in uscita mostrano `…` in coda, `!` in caso di errore, `✓` dopo l’invio e `✓✓` quando Telegram li segnala come letti. Nell’intestazione vedi lo stato del contatto e l’indicatore animato «Sta scrivendo…» quando disponibili. Anche Telegram riceve il segnale quando scrivi.
-- **Agent Bro.** Nel layout adattivo, una finestra di almeno 92 colonne mostra la chat privata **Agent Bro** a destra, se Termigram la riconosce. `Ctrl+B` o `:bro` le dà il controllo della tastiera anche in una finestra più stretta. Puoi aprire la chat desiderata e usare `:bro qui` per assegnarla al pannello. `:bro auto` ripristina il rilevamento per nome.
+- **Agent Bro.** Nel layout adattivo, una finestra di almeno 92 colonne mostra la chat privata **Agent Bro** a destra, se Termigram la riconosce. `:bro` apre direttamente il pannello anche in una finestra più stretta. Puoi aprire la chat desiderata e usare `:bro qui` per assegnarla al pannello. `:bro auto` ripristina il rilevamento per nome.
+- **Pannelli fissati.** Puoi fissare fino a cinque chat oltre ad Agent Bro. Termigram le ricorda tra gli avvii. Nel layout adattivo si dispongono a destra e su più righe secondo lo spazio. In una finestra stretta si vedono una alla volta. `Ctrl+B` passa da un pannello all’altro conservando le bozze durante la sessione. `▣` nella lista indica un pannello fissato in Termigram.
 - **Foto e sticker.** Le miniature disponibili appaiono direttamente nelle bolle. Premi `Invio` per ingrandire. Su Windows Terminal il visualizzatore usa Sixel, quando disponibile. Le foto con spoiler o autodistruzione restano chiuse. Puoi allegare JPEG, PNG e WebP fino a 10 MB. Gli screenshot dagli appunti vengono inviati come PNG.
 - **Altri contenuti.** Video, GIF e videomessaggi mostrano un fotogramma quando Telegram lo fornisce. Gli sticker animati usano una miniatura fissa. I documenti mostrano nome e dimensione quando disponibili. Per i sondaggi compaiono la domanda e le opzioni.
 - **Audio.** Seleziona **Vocale** o **Audio** e premi `Spazio` o `Invio` per avviare o fermare. Durante l’ascolto il simbolo `▶` diventa `■`. Se l’audio non parte, verifica `ffplay -version` nello stesso terminale.

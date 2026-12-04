@@ -72,8 +72,9 @@ export function legendRows(width, preferences) {
   const {keys} = preferences;
   const entries = [
     [':', 'Apri la console. Tab completa, ↑↓ richiama i comandi, Esc chiude.'],
-    ['Ctrl+B', 'Entra in Agent Bro o torna alla vista precedente.'],
-    ['📌', 'Chat fissata. Il numero indica i messaggi non letti.'],
+    ['p', 'Fissa o rimuovi il pannello della chat. Fino a 5 oltre ad Agent Bro.'],
+    ['Ctrl+B', 'Passa dalla vista principale ad Agent Bro, ai pannelli fissati e poi di nuovo alla vista principale.'],
+    ['▣ / 📌', 'Pannello di Termigram / chat fissata su Telegram. Il numero indica i messaggi non letti.'],
     ['←→ / Tab · ↑↓', 'Cambia cartella o spostati fra chat e messaggi.'],
     ['↵ · Spazio', 'Apri un elemento. Su un audio, ascolta o ferma.'],
     [`${keys.compose} · ${keys.attach} · Ctrl+E`, 'Scrivi, allega un’immagine o scegli un’emoji.'],
@@ -114,7 +115,7 @@ function promptWindow(value, cursor, width) {
   return [characters.slice(start, index).join(''), current, characters.slice(index + 1, end).join('')];
 }
 
-export function CommandBar({consolePanel, cols, status, broAvailable, broFocused}) {
+export function CommandBar({consolePanel, cols, status, canPin, pinned, nextPaneLabel}) {
   const theme = useTheme();
   const kind = consolePanel?.kind;
   const wide = cols >= 62;
@@ -129,11 +130,15 @@ export function CommandBar({consolePanel, cols, status, broAvailable, broFocused
     content = h(Text, {color: theme.warning, wrap: 'truncate-end'}, '↵ Conferma  Esc Annulla');
   } else if (kind === 'help' || kind === 'results') {
     content = h(Text, {color: theme.muted, wrap: 'truncate-end'}, kind === 'help' ? '↑↓ Scorri   Esc Chiudi' : '↑↓ Scegli   ↵ Apri   Esc Annulla');
-  } else if (!content) {
-    content = [h(Text, {key: 'command', color: theme.muted, wrap: 'truncate-end'},
-      h(Text, {color: theme.accent, bold: true}, ':'), ' Comandi   ', h(Text, {color: theme.secondary, bold: true}, '?'), ' Legenda'),
-    broAvailable && cols >= 45 && h(Text, {key: 'bro', color: theme.muted, wrap: 'truncate-end'},
-      h(Text, {color: theme.secondary, bold: true}, 'Ctrl+B'), broFocused ? ' Torna alla chat' : ' Agent Bro')];
+  } else {
+    const hints = h(Text, {color: theme.muted, wrap: 'truncate-end'},
+      h(Text, {color: theme.accent, bold: true}, ':'), cols >= 45 ? ' Comandi   ' : '   ',
+      h(Text, {color: theme.secondary, bold: true}, '?'), cols >= 45 ? ' Legenda' : '',
+      canPin && h(Text, null, '   ', h(Text, {color: theme.secondary, bold: true}, 'p'), pinned ? ' Rimuovi' : ' Fissa'));
+    content = [h(Box, {key: 'command', flexGrow: 1, flexShrink: 1}, content ?? hints),
+      nextPaneLabel && h(Box, {key: 'pane', flexShrink: 0, marginLeft: 1, maxWidth: Math.floor(cols * 0.48)},
+        h(Text, {color: theme.muted, wrap: 'truncate-end'},
+          h(Text, {color: theme.secondary, bold: true}, 'Ctrl+B'), ` ${nextPaneLabel}`))];
   }
   return h(Box, {paddingX: 1, height: 1, justifyContent: 'space-between', backgroundColor: kind === 'input' ? theme.selection : undefined}, content);
 }

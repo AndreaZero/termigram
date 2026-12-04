@@ -73,7 +73,8 @@ TDLib uses that key to encrypt the local database. Photos and audio downloaded f
 | `←` `→` or `Tab` | Switch folders from the chat list. |
 | `↑` `↓` and `Enter` | Select a chat or message. On a message, `Enter` opens its text, photo, sticker or audio. |
 | `:` / `?` | Open the console or the shortcut legend. In the console `Tab` completes, `↑` `↓` recall commands, and `Esc` closes it. |
-| `Ctrl+B` | Switch to Agent Bro or return to the previous view. |
+| `p` | Pin the selected or open chat to a pane. Press again to remove it. |
+| `Ctrl+B` | Cycle from the main view through Agent Bro and pinned chats, then back. |
 | `Space` | Play or stop the selected audio. `Enter` works too. |
 | `Page Up` / `Page Down` | Scroll one page. Scroll up in a conversation to load older history. Press `+` in the chat list to load more when available. |
 | `i` then `Enter` | Compose and send a text message. |
@@ -86,7 +87,8 @@ TDLib uses that key to encrypt the local database. Photos and audio downloaded f
 | `Backspace` / `Esc` | Go back. In the chat list, `Esc` exits Termigram. In a text field, Backspace deletes the last character. |
 
 - **Chats and read state.** 📌 identifies pinned chats. The number beside a chat is its unread message count. The connection status appears below the Termigram wordmark. When the chat is in focus, Termigram reports reads up to the last visible message. Outgoing messages show `…` while queued, `!` on failure, `✓` when sent and `✓✓` when Telegram reports them as read. The header shows presence and animated typing status when available. Telegram also receives your typing activity from the composer.
-- **Agent Bro.** In adaptive layout, a terminal at least 92 columns wide shows a recognized **Agent Bro** private chat in the right pane. `Ctrl+B` or `:bro` switches keyboard focus to it, including in narrow terminals. Open a chat and use `:bro qui` to assign it to the pane. `:bro auto` restores detection by name.
+- **Agent Bro.** In adaptive layout, a terminal at least 92 columns wide shows a recognized **Agent Bro** private chat in the right pane. `:bro` opens it directly, including in narrow terminals. Open a chat and use `:bro qui` to assign it to the pane. `:bro auto` restores detection by name.
+- **Pinned panes.** Pin up to five chats in addition to Agent Bro. Termigram remembers them across restarts. In adaptive layout they fill columns and wrap onto lower rows as space allows. In a narrow window, `Ctrl+B` shows each pane in turn. Drafts are preserved when cycling panes during a session. `▣` in the chat list indicates a Termigram pane.
 - **Photos and stickers.** Available thumbnails appear in the conversation. Press `Enter` to enlarge them. On Windows Terminal, the viewer uses Sixel when available. Spoiler and self-destructing photos stay closed. You can attach JPEG, PNG and WebP up to 10 MB. Clipboard screenshots are sent as PNG files.
 - **Other content.** Videos, GIFs and video messages show a still thumbnail when supplied by Telegram. Animated stickers use a still thumbnail. Documents show their names and sizes when available. Polls show their question and options.
 - **Audio.** Select a voice note (**Vocale**) or audio file (**Audio**) and press `Space` or `Enter` to play or stop it. The icon changes from `▶` to `■` during playback. If playback is unavailable, check `ffplay -version` in the same terminal.

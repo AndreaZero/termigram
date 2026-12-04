@@ -20,7 +20,11 @@ export function createMessageHistory(fetchMessages, {maxChats = 24, maxAge = 60_
   const entries = new Map();
   const pending = new Map();
   const listeners = new Set();
-  const publish = () => listeners.forEach(listener => listener());
+  let version = 0;
+  const publish = () => {
+    version++;
+    listeners.forEach(listener => listener());
+  };
   let activeChat = null;
 
   function remember(chatId, entry) {
@@ -131,6 +135,7 @@ export function createMessageHistory(fetchMessages, {maxChats = 24, maxAge = 60_
       return Boolean(entry?.messages.length && !entry.end);
     },
     snapshot: chatId => entries.get(chatId)?.messages,
+    version: () => version,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

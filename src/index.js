@@ -7,6 +7,7 @@ import {App} from './app.js';
 import {createDemo} from './demo.js';
 import {readPreferences, writePreferences} from './preferences.js';
 import {welcomeLines} from './welcome.js';
+import {watchWezTermResize} from './wezterm-resize.js';
 
 async function main() {
   const [option, ...extra] = process.argv.slice(2);
@@ -55,8 +56,16 @@ async function main() {
       storePreferences = value => writePreferences(profile.directory, value);
       service = await openTelegram(profile);
     }
-    await render(createElement(App, {service, demo, initialPreferences: preferences, storePreferences}),
-      {patchConsole: false, alternateScreen: true, incrementalRendering: true}).waitUntilExit();
+    const windowsWezTerm = process.platform === 'win32' && Boolean(process.env.WEZTERM_PANE);
+    const terminal = render(createElement(App, {service, demo, initialPreferences: preferences, storePreferences}),
+      {patchConsole: false, alternateScreen: true, incrementalRendering: !windowsWezTerm});
+    const stopResizeWatch = windowsWezTerm ? watchWezTermResize(process.stdout, () => {
+      // Discard the old frame before Ink draws at the new size.
+      terminal.clear();
+      process.stdout.write('\x1b[2J\x1b[H');
+    }) : undefined;
+    try { await terminal.waitUntilExit(); }
+    finally { stopResizeWatch?.(); }
   } finally {
     try { await service?.close(); }
     finally { await releaseProfile?.(); }
